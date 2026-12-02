@@ -157,7 +157,41 @@ unique_urls=60
 
 On a first Stage 2 run after Stage 1, page 1 is typically a cache hit and pages 2 and 3 are fetched. A second Stage 2 run should cache-hit all three catalogue pages.
 
-Book detail fetching, field extraction, and validation are not implemented yet.
+## Stage 3 — Extract the raw records
+
+Stage 3 uses the 60 unique book URLs discovered from the first three catalogue pages. It does not hardcode those URLs.
+
+Each detail page is fetched with the same User-Agent, timeout, status check, and 500 ms delay between real requests. HTML is stored under `scraper/cache/details/`. The filename is the SHA-256 hash of the absolute product URL plus `.html`, so the same URL always maps to the same cache file. Cached development runs do not contact the site again.
+
+Each page produces one in-memory raw record with these eight fields:
+
+| Field | Meaning |
+| --- | --- |
+| `title` | `div.product_main h1` |
+| `product_url` | Canonical absolute detail URL |
+| `price_text` | `div.product_main .price_color` |
+| `availability_text` | `div.product_main .availability` |
+| `rating_text` | Rating class on `div.product_main p.star-rating` (for example `Three`) |
+| `description` | `#product_description + p`, or `null` if missing |
+| `source_page` | Catalogue page URL that discovered the book |
+| `fetched_at` | UTC ISO-8601 timestamp |
+
+Selectors target the product area, not arbitrary whole-document text. Missing required fields raise a clear extraction error. A missing description is stored as `null`; replacement text is never invented. `price_gbp`, schema validation, and JSON output files are not part of Stage 3.
+
+Checkpoint from the repository root:
+
+```bash
+python3 -m scraper.src.main --stage 3
+python3 -m scraper.src.main --stage 3
+```
+
+Expected first-run behavior: catalogue pages are cache hits, 60 detail pages are fetched and cached, one sample raw record is printed as JSON, then:
+
+```text
+detail_pages=60
+```
+
+Expected second-run behavior: catalogue and detail pages are cache hits, the same sample record shape is printed, then `detail_pages=60` again.
 
 ## Project layout
 
@@ -172,14 +206,16 @@ Book detail fetching, field extraction, and validation are not implemented yet.
     ├── cache/
     │   ├── catalogue-page-1.html
     │   ├── catalogue-page-2.html
-    │   └── catalogue-page-3.html
+    │   ├── catalogue-page-3.html
+    │   └── details/
     └── src/
         ├── __init__.py
         ├── cache.py
         ├── catalog.py
         ├── config.py
+        ├── extract.py
         ├── http_client.py
         └── main.py
 ```
 
-`scraper/cache/` holds downloaded HTML and is ignored by Git via `scraper/.gitignore`. Sample JSON output is not part of Stage 2.
+`scraper/cache/` holds downloaded HTML and is ignored by Git via `scraper/.gitignore`. Validated JSON output files are not part of Stage 3.

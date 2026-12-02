@@ -1,9 +1,11 @@
-"""Entry point: Stage 1 fetch/cache, Stage 2 catalogue discovery."""
+"""Entry point: Stage 1 fetch/cache, Stage 2 discovery, Stage 3 extraction."""
 
 import argparse
+import json
 
 from . import config
 from .catalog import discover_catalogue, get_html
+from .extract import extract_discovered_books
 
 
 def run_stage_1() -> None:
@@ -13,10 +15,21 @@ def run_stage_1() -> None:
 
 
 def run_stage_2() -> None:
-    catalogue_pages, discovered, unique_urls = discover_catalogue()
+    catalogue_pages, discovered, unique_items = discover_catalogue()
     print(f"catalogue_pages={catalogue_pages}")
     print(f"discovered={discovered}")
-    print(f"unique_urls={len(unique_urls)}")
+    print(f"unique_urls={len(unique_items)}")
+
+
+def run_stage_3() -> None:
+    catalogue_pages, discovered, unique_items = discover_catalogue()
+    print(f"catalogue_pages={catalogue_pages}")
+    print(f"discovered={discovered}")
+    print(f"unique_urls={len(unique_items)}")
+
+    records = extract_discovered_books(unique_items)
+    print(json.dumps(records[0], indent=2, ensure_ascii=False))
+    print(f"detail_pages={len(records)}")
 
 
 def main() -> None:
@@ -24,14 +37,17 @@ def main() -> None:
     parser.add_argument(
         "--stage",
         type=int,
-        choices=[1, 2],
+        choices=[1, 2, 3],
         default=1,
-        help="1 = fetch/cache catalogue page 1; 2 = discover three catalogue pages",
+        help="1 = page 1 cache; 2 = discover catalogue; 3 = extract raw details",
     )
     args = parser.parse_args()
 
     if args.stage == 2:
         run_stage_2()
+        return
+    if args.stage == 3:
+        run_stage_3()
         return
     run_stage_1()
 

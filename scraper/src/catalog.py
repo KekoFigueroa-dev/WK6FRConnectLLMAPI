@@ -10,14 +10,23 @@ from .http_client import fetch
 
 
 def extract_product_urls(html: str, page_url: str) -> list[str]:
+    return [item["product_url"] for item in extract_products(html, page_url)]
+
+
+def extract_products(html: str, page_url: str) -> list[dict[str, str]]:
     soup = BeautifulSoup(html, "html.parser")
-    urls: list[str] = []
+    items: list[dict[str, str]] = []
     for anchor in soup.select("article.product_pod h3 a"):
         href = anchor.get("href")
         if not href:
             continue
-        urls.append(urljoin(page_url, href))
-    return urls
+        items.append(
+            {
+                "product_url": urljoin(page_url, href),
+                "source_page": page_url,
+            }
+        )
+    return items
 
 
 def extract_next_url(html: str, page_url: str) -> str | None:
@@ -42,6 +51,18 @@ def unique_preserve_order(urls: list[str]) -> list[str]:
     return unique
 
 
+def unique_products(items: list[dict[str, str]]) -> list[dict[str, str]]:
+    seen: set[str] = set()
+    unique: list[dict[str, str]] = []
+    for item in items:
+        url = item["product_url"]
+        if url in seen:
+            continue
+        seen.add(url)
+        unique.append(item)
+    return unique
+
+
 def get_html(url: str, cache_path: Path) -> bytes:
     if cache.exists(cache_path):
         body = cache.read_bytes(cache_path)
@@ -56,16 +77,16 @@ def get_html(url: str, cache_path: Path) -> bytes:
 
 def discover_catalogue(
     max_pages: int = config.MAX_CATALOGUE_PAGES,
-) -> tuple[int, int, list[str]]:
+) -> tuple[int, int, list[dict[str, str]]]:
     page_url = config.CATALOGUE_PAGE_1_URL
-    discovered: list[str] = []
+    discovered: list[dict[str, str]] = []
     pages_processed = 0
 
     for page_number in range(1, max_pages + 1):
         cache_path = config.catalogue_page_cache_path(page_number)
         html_bytes = get_html(page_url, cache_path)
         html = html_bytes.decode("utf-8")
-        discovered.extend(extract_product_urls(html, page_url))
+        discovered.extend(extract_products(html, page_url))
         pages_processed += 1
 
         if page_number == max_pages:
@@ -75,5 +96,5 @@ def discover_catalogue(
             break
         page_url = next_url
 
-    unique_urls = unique_preserve_order(discovered)
-    return pages_processed, len(discovered), unique_urls
+    unique_items = unique_products(discovered)
+    return pages_processed, len(discovered), unique_items
