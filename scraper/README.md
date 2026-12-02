@@ -85,6 +85,41 @@ python3 -m scraper.src.main
 
 Expected output is a short scaffold message. No HTML is fetched. No cache files are created.
 
+## Stage 1 — Fetch once, cache once
+
+Stage 1 downloads **only** the first catalogue page and stores the response body locally. Later runs read that file instead of contacting the site.
+
+- URL: `https://books.toscrape.com/catalogue/page-1.html`
+- Cache path: `scraper/cache/catalogue-page-1.html` (ignored by Git)
+- User-Agent: `FlyRankInternship-A9/1.0 (+https://github.com/KekoFigueroa-dev/Week5PoliteScraperFR)`
+- Timeout: 10 seconds
+- Success: HTTP 200 only
+- Paths are resolved from this package, not from the terminal’s current directory
+
+**FETCH** means there was no cache file, so the scraper made one HTTP request, checked status 200, wrote the body as bytes, and printed the URL, status, and byte size. It does not print the HTML.
+
+**CACHE HIT** means `scraper/cache/catalogue-page-1.html` already exists, so the scraper reads that file, prints the path and byte size, and does **not** make an HTTP request or wait. Cached development runs do not contact the site again.
+
+Checkpoint from the repository root (delete the cache file first if you need a fresh FETCH):
+
+```bash
+rm -f scraper/cache/catalogue-page-1.html
+python3 -m scraper.src.main
+python3 -m scraper.src.main
+```
+
+Expected first run:
+
+```text
+FETCH url=https://books.toscrape.com/catalogue/page-1.html status=200 bytes=<number>
+```
+
+Expected second run:
+
+```text
+CACHE HIT path=scraper/cache/catalogue-page-1.html bytes=<same-or-equivalent-number>
+```
+
 ## Project layout
 
 ```text
@@ -95,9 +130,14 @@ Expected output is a short scaffold message. No HTML is fetched. No cache files 
     ├── README.md
     ├── .gitignore
     ├── __init__.py
+    ├── cache/
+    │   └── catalogue-page-1.html
     └── src/
         ├── __init__.py
+        ├── cache.py
+        ├── config.py
+        ├── http_client.py
         └── main.py
 ```
 
-`scraper/cache/` will hold downloaded HTML and is ignored by Git via `scraper/.gitignore`. `scraper/output/` will hold JSON results and must **not** be ignored, because later sample JSON output will be committed.
+`scraper/cache/` holds downloaded HTML and is ignored by Git via `scraper/.gitignore`. Sample JSON output is not part of Stage 1.
