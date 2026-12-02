@@ -2,6 +2,15 @@
 
 from pathlib import Path
 
+from . import config
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(config.REPO_ROOT))
+    except ValueError:
+        return str(path)
+
 
 def exists(path: Path) -> bool:
     return path.is_file()

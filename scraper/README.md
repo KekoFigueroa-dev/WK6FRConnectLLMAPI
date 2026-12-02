@@ -120,6 +120,45 @@ Expected second run:
 CACHE HIT path=scraper/cache/catalogue-page-1.html bytes=<same-or-equivalent-number>
 ```
 
+Default no-argument behavior remains Stage 1:
+
+```bash
+python3 -m scraper.src.main
+python3 -m scraper.src.main --stage 1
+```
+
+## Stage 2 — Discover three catalogue pages
+
+Stage 2 follows the catalogue’s own **next** links to process **exactly three** catalogue pages. It does not hardcode the 60 book URLs and does not continue to page 4.
+
+- Start: `https://books.toscrape.com/catalogue/page-1.html`
+- Book links: `article.product_pod h3 a` (product area only)
+- Next page: `li.next a`
+- Relative URLs are resolved with `urllib.parse.urljoin`
+- Duplicate product URLs are removed while preserving first-seen order
+- Cache files: `scraper/cache/catalogue-page-1.html`, `catalogue-page-2.html`, `catalogue-page-3.html`
+- Cached pages are read locally; those runs do not contact the site
+- Real HTTP requests still use the identifying User-Agent, a 10-second timeout, and wait at least 500 ms between network requests
+
+Checkpoint from the repository root:
+
+```bash
+python3 -m scraper.src.main --stage 2
+python3 -m scraper.src.main --stage 2
+```
+
+Expected counts on both runs:
+
+```text
+catalogue_pages=3
+discovered=60
+unique_urls=60
+```
+
+On a first Stage 2 run after Stage 1, page 1 is typically a cache hit and pages 2 and 3 are fetched. A second Stage 2 run should cache-hit all three catalogue pages.
+
+Book detail fetching, field extraction, and validation are not implemented yet.
+
 ## Project layout
 
 ```text
@@ -131,13 +170,16 @@ CACHE HIT path=scraper/cache/catalogue-page-1.html bytes=<same-or-equivalent-num
     ├── .gitignore
     ├── __init__.py
     ├── cache/
-    │   └── catalogue-page-1.html
+    │   ├── catalogue-page-1.html
+    │   ├── catalogue-page-2.html
+    │   └── catalogue-page-3.html
     └── src/
         ├── __init__.py
         ├── cache.py
+        ├── catalog.py
         ├── config.py
         ├── http_client.py
         └── main.py
 ```
 
-`scraper/cache/` holds downloaded HTML and is ignored by Git via `scraper/.gitignore`. Sample JSON output is not part of Stage 1.
+`scraper/cache/` holds downloaded HTML and is ignored by Git via `scraper/.gitignore`. Sample JSON output is not part of Stage 2.

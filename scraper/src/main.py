@@ -1,30 +1,39 @@
-"""Entry point: fetch catalogue page 1 once, then reuse the local cache."""
+"""Entry point: Stage 1 fetch/cache, Stage 2 catalogue discovery."""
 
-from pathlib import Path
+import argparse
 
-from . import cache, config
-from .http_client import fetch
+from . import config
+from .catalog import discover_catalogue, get_html
 
 
-def _display_path(path: Path) -> str:
-    try:
-        return str(path.relative_to(config.REPO_ROOT))
-    except ValueError:
-        return str(path)
+def run_stage_1() -> None:
+    url = config.CATALOGUE_PAGE_1_URL
+    cache_path = config.CATALOGUE_PAGE_1_CACHE
+    get_html(url, cache_path)
+
+
+def run_stage_2() -> None:
+    catalogue_pages, discovered, unique_urls = discover_catalogue()
+    print(f"catalogue_pages={catalogue_pages}")
+    print(f"discovered={discovered}")
+    print(f"unique_urls={len(unique_urls)}")
 
 
 def main() -> None:
-    url = config.CATALOGUE_PAGE_1_URL
-    cache_path = config.CATALOGUE_PAGE_1_CACHE
+    parser = argparse.ArgumentParser(description="Polite Books to Scrape scraper")
+    parser.add_argument(
+        "--stage",
+        type=int,
+        choices=[1, 2],
+        default=1,
+        help="1 = fetch/cache catalogue page 1; 2 = discover three catalogue pages",
+    )
+    args = parser.parse_args()
 
-    if cache.exists(cache_path):
-        body = cache.read_bytes(cache_path)
-        print(f"CACHE HIT path={_display_path(cache_path)} bytes={len(body)}")
+    if args.stage == 2:
+        run_stage_2()
         return
-
-    status, body = fetch(url)
-    cache.write_bytes(cache_path, body)
-    print(f"FETCH url={url} status={status} bytes={len(body)}")
+    run_stage_1()
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Stage 1 settings: catalogue page 1 URL, identity, timeout, and cache path."""
+"""Scraper settings: identity, timeout, delay, URLs, and cache paths."""
 
 from pathlib import Path
 
@@ -13,6 +13,12 @@ USER_AGENT = (
     "(+https://github.com/KekoFigueroa-dev/Week5PoliteScraperFR)"
 )
 TIMEOUT_SECONDS = 10
+REQUEST_DELAY_SECONDS = 0.5
+MAX_CATALOGUE_PAGES = 3
 
 CACHE_DIR = SCRAPER_DIR / "cache"
 CATALOGUE_PAGE_1_CACHE = CACHE_DIR / "catalogue-page-1.html"
+
+
+def catalogue_page_cache_path(page_number: int) -> Path:
+    return CACHE_DIR / f"catalogue-page-{page_number}.html"
