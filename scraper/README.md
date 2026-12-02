@@ -1,68 +1,22 @@
 # Week5PoliteScraperFR
 
-Polite, deterministic scraper for the FlyRank Internship Week 5 assignment **A9 — The Polite Scraper**.
+FlyRank Internship Week 5 Backend AI Engineering assignment **A9 — The Polite Scraper** (Python lane).
 
-This is the Python-lane implementation. It is intentionally limited to a public scraping sandbox and does not fetch pages yet in Stage 0.
+This project is a small, polite, deterministic pipeline:
 
-## Target classification
+**fetch → extract → normalize → validate → store → report**
 
-- Site: [https://books.toscrape.com/](https://books.toscrape.com/)
-- Practice sandbox name: **Books to Scrape**
-- Core assignment uses this site only
+It downloads the first three catalogue pages of [Books to Scrape](https://books.toscrape.com/), discovers 60 unique book detail URLs, caches HTML locally, extracts product-area fields, parses `price_gbp`, validates records with Pydantic, and writes JSON evidence. It is intentionally scoped to this sandbox. Stretch goals (browser automation, AI enrichment, CSV, dashboards, concurrency) are not included.
 
-Books to Scrape is a safe practice sandbox because it is explicitly provided for learning and validating web-scraping technologies. It is not a production storefront. This project will not be pointed at any other website.
+## Quick start
 
-## Scope
-
-- Process **only the first three catalogue pages**
-- Discover **60 unique book detail URLs** (20 books per catalogue page)
-- Fetch each detail page politely, cache HTML locally, extract fields, normalize price, validate records, and write JSON output
-
-Later stages implement fetch, discovery, extraction, validation, and reporting. Stage 0 does **not** request the site.
-
-## Planned fields
-
-Raw fields from each product detail page:
-
-| Field | Meaning |
-| --- | --- |
-| `title` | Book title from the product area |
-| `product_url` | Canonical absolute detail URL |
-| `price_text` | Price as shown on the page (for example `£51.77`) |
-| `availability_text` | Stock text from the product area |
-| `rating_text` | Star rating word (for example `Three`) |
-| `description` | Product description, or `null` if missing |
-| `source_page` | Catalogue page URL that discovered the book |
-| `fetched_at` | UTC ISO-8601 timestamp |
-
-Normalized field kept beside the raw values:
-
-| Field | Meaning |
-| --- | --- |
-| `price_gbp` | Numeric price parsed from `price_text` (for example `51.77`) |
-
-Missing text is never invented. A missing description is stored as `null`.
-
-## Robots check
-
-A robots check was performed once:
-
-- URL: [https://books.toscrape.com/robots.txt](https://books.toscrape.com/robots.txt)
-- Result: **HTTP 404 Not Found**
-- Recorded as: **no robots file found**
-
-A missing `robots.txt` is not treated as permission by itself. This target is appropriate because Books to Scrape explicitly identifies itself as a scraping sandbox.
-
-I will not reuse this code on another site without checking its rules and terms first.
-
-## Python setup
-
-Requires Python 3.10+. Run these commands from the **repository root**.
+From the **repository root**:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python -m scraper.src.main
 ```
 
 On Windows (Command Prompt):
@@ -70,190 +24,168 @@ On Windows (Command Prompt):
 ```bat
 python -m venv .venv
 .venv\Scripts\activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python -m scraper.src.main
 ```
 
-## Run command
+The no-argument command runs the **complete clean pipeline** (same as `--stage 5` without failure injection). It writes:
 
-From the repository root:
+- `scraper/output/books.json` — 60 validated records
+- `scraper/output/errors.json` — validation errors (`[]` on a clean run)
+- `scraper/output/run-report.json` — counts, cache/fetch stats, and any failed pages
+
+Cached HTML under `scraper/cache/` is reused when present, so a second run should not refetch the site.
+
+## Target classification
+
+- **Target:** [https://books.toscrape.com/](https://books.toscrape.com/)
+- **Books to Scrape** is an explicit practice sandbox for learning scraping, not a production store.
+- **Scope:** first three catalogue pages only (20 books each).
+- **Expected discovery:** 60 unique book detail pages.
+- The core assignment does **not** use Quotes to Scrape or any other site.
+
+Robots check (performed once):
+
+- URL: [https://books.toscrape.com/robots.txt](https://books.toscrape.com/robots.txt)
+- Result: **HTTP 404 Not Found**
+- Recorded as: **no robots file found**
+
+A missing `robots.txt` is not treated as permission by itself. This target is appropriate because Books to Scrape identifies itself as a scraping sandbox.
+
+I will not reuse this code on another site without checking its rules and terms first.
+
+## Python lane and dependencies
+
+Requires **Python 3.10+**.
+
+| Package | Role |
+| --- | --- |
+| `requests` | HTTP GET with User-Agent and timeout |
+| `beautifulsoup4` (`BeautifulSoup`) | HTML parsing |
+| `pydantic` | Record schema validation |
+
+Standard library: `json`, `pathlib`, `datetime`, `time`, `hashlib`, `argparse`, `urllib.parse`, `re`.
+
+See `requirements.txt` at the repository root.
+
+## Politeness rules
+
+Every **real** HTTP request:
+
+- Sends identifying User-Agent: `FlyRankInternship-A9/1.0 (+https://github.com/KekoFigueroa-dev/Week5PoliteScraperFR)`
+- Uses a **10-second** timeout
+- Checks the status code before parsing (HTTP 200 required to cache and extract)
+- Waits at least **500 ms** between real requests
+- Reads cached files during development (no wait, no network)
+- Retries a **timeout** or **5xx** response **once** after a short delay
+- Does **not** retry **404** or **403**
+- Does **not** dump full HTML to the terminal
+
+## Pipeline stages
+
+| Stage | What was implemented |
+| --- | --- |
+| **0** Classify scraping target | README, gitignore, requirements, and a runnable package scaffold with no HTTP. |
+| **1** Fetch and cache HTML | One GET of catalogue page 1, saved to `scraper/cache/catalogue-page-1.html`, reused on later runs. |
+| **2** Discover three catalogue pages | Parse product pods and follow `li.next a` with `urljoin` until 60 unique URLs. |
+| **3** Extract book details | Cache each detail page (SHA-256 filename) and extract eight raw fields from the product area. |
+| **4** Validate normalized records | Parse `price_gbp`, validate with Pydantic, rewrite `books.json` and `errors.json`. |
+| **5** Survive failures and report the run | Isolate per-page failures, limited retry, `--inject-failure`, and `run-report.json`. |
+| **6** Publish scraper evidence | Default command runs the full pipeline; this README is the stranger-facing runbook. |
+
+Checkpoint commands:
 
 ```bash
-python3 -m scraper.src.main
+python -m scraper.src.main --stage 1
+python -m scraper.src.main --stage 2
+python -m scraper.src.main --stage 3
+python -m scraper.src.main --stage 4
+python -m scraper.src.main --stage 5
+python -m scraper.src.main
 ```
 
-## Stage 0 checkpoint
+## Record schema
 
-Expected output is a short scaffold message. No HTML is fetched. No cache files are created.
-
-## Stage 1 — Fetch once, cache once
-
-Stage 1 downloads **only** the first catalogue page and stores the response body locally. Later runs read that file instead of contacting the site.
-
-- URL: `https://books.toscrape.com/catalogue/page-1.html`
-- Cache path: `scraper/cache/catalogue-page-1.html` (ignored by Git)
-- User-Agent: `FlyRankInternship-A9/1.0 (+https://github.com/KekoFigueroa-dev/Week5PoliteScraperFR)`
-- Timeout: 10 seconds
-- Success: HTTP 200 only
-- Paths are resolved from this package, not from the terminal’s current directory
-
-**FETCH** means there was no cache file, so the scraper made one HTTP request, checked status 200, wrote the body as bytes, and printed the URL, status, and byte size. It does not print the HTML.
-
-**CACHE HIT** means `scraper/cache/catalogue-page-1.html` already exists, so the scraper reads that file, prints the path and byte size, and does **not** make an HTTP request or wait. Cached development runs do not contact the site again.
-
-Checkpoint from the repository root (delete the cache file first if you need a fresh FETCH):
-
-```bash
-rm -f scraper/cache/catalogue-page-1.html
-python3 -m scraper.src.main
-python3 -m scraper.src.main
-```
-
-Expected first run:
-
-```text
-FETCH url=https://books.toscrape.com/catalogue/page-1.html status=200 bytes=<number>
-```
-
-Expected second run:
-
-```text
-CACHE HIT path=scraper/cache/catalogue-page-1.html bytes=<same-or-equivalent-number>
-```
-
-Default no-argument behavior remains Stage 1:
-
-```bash
-python3 -m scraper.src.main
-python3 -m scraper.src.main --stage 1
-```
-
-## Stage 2 — Discover three catalogue pages
-
-Stage 2 follows the catalogue’s own **next** links to process **exactly three** catalogue pages. It does not hardcode the 60 book URLs and does not continue to page 4.
-
-- Start: `https://books.toscrape.com/catalogue/page-1.html`
-- Book links: `article.product_pod h3 a` (product area only)
-- Next page: `li.next a`
-- Relative URLs are resolved with `urllib.parse.urljoin`
-- Duplicate product URLs are removed while preserving first-seen order
-- Cache files: `scraper/cache/catalogue-page-1.html`, `catalogue-page-2.html`, `catalogue-page-3.html`
-- Cached pages are read locally; those runs do not contact the site
-- Real HTTP requests still use the identifying User-Agent, a 10-second timeout, and wait at least 500 ms between network requests
-
-Checkpoint from the repository root:
-
-```bash
-python3 -m scraper.src.main --stage 2
-python3 -m scraper.src.main --stage 2
-```
-
-Expected counts on both runs:
-
-```text
-catalogue_pages=3
-discovered=60
-unique_urls=60
-```
-
-On a first Stage 2 run after Stage 1, page 1 is typically a cache hit and pages 2 and 3 are fetched. A second Stage 2 run should cache-hit all three catalogue pages.
-
-## Stage 3 — Extract the raw records
-
-Stage 3 uses the 60 unique book URLs discovered from the first three catalogue pages. It does not hardcode those URLs.
-
-Each detail page is fetched with the same User-Agent, timeout, status check, and 500 ms delay between real requests. HTML is stored under `scraper/cache/details/`. The filename is the SHA-256 hash of the absolute product URL plus `.html`, so the same URL always maps to the same cache file. Cached development runs do not contact the site again.
-
-Each page produces one in-memory raw record with these eight fields:
+Raw fields (never invented; missing description is `null`):
 
 | Field | Meaning |
 | --- | --- |
 | `title` | `div.product_main h1` |
-| `product_url` | Canonical absolute detail URL |
-| `price_text` | `div.product_main .price_color` |
-| `availability_text` | `div.product_main .availability` |
-| `rating_text` | Rating class on `div.product_main p.star-rating` (for example `Three`) |
-| `description` | `#product_description + p`, or `null` if missing |
-| `source_page` | Catalogue page URL that discovered the book |
+| `product_url` | Canonical absolute HTTPS detail URL (record identity) |
+| `price_text` | Visible price, for example `£51.77` |
+| `availability_text` | Stock text from `div.product_main .availability` |
+| `rating_text` | Star-rating class word, for example `Three` |
+| `description` | `#product_description + p`, or `null` if absent |
+| `source_page` | Catalogue page that discovered the book |
 | `fetched_at` | UTC ISO-8601 timestamp |
 
-Selectors target the product area, not arbitrary whole-document text. Missing required fields raise a clear extraction error. A missing description is stored as `null`; replacement text is never invented. `price_gbp`, schema validation, and JSON output files are not part of Stage 3.
+Normalized field kept beside the raw price:
 
-Checkpoint from the repository root:
+| Field | Meaning |
+| --- | --- |
+| `price_gbp` | Numeric parse of `price_text` (`£51.77` → `51.77`) |
 
-```bash
-python3 -m scraper.src.main --stage 3
-python3 -m scraper.src.main --stage 3
-```
+`price_text` is retained so a reviewer can check the source string against the number. Pydantic rejects empty required strings, non-HTTPS URLs, invalid prices, extra fields, and naive timestamps.
 
-Expected first-run behavior: catalogue pages are cache hits, 60 detail pages are fetched and cached, one sample raw record is printed as JSON, then:
+## Idempotent reruns
 
-```text
-detail_pages=60
-```
+`product_url` is the identity. Duplicates are dropped before storage. Each run **rewrites** `books.json`, `errors.json`, and `run-report.json` instead of appending. A second run still yields **60** unique records, not 120. `fetched_at` may change because it records when the record was built; the checkpoint is the stable count and unique URLs.
 
-Expected second-run behavior: catalogue and detail pages are cache hits, the same sample record shape is printed, then `detail_pages=60` again.
+## Failure injection
 
-## Stage 4 — Normalize, validate, and store
-
-Stage 4 keeps every raw field and adds a numeric **`price_gbp`**. Text such as `£51.77` is parsed for the first number (whitespace and commas allowed). `price_text` is left unchanged so a reviewer can see both the source string and the parsed amount.
-
-Pydantic validates each finished record before it is written. The schema requires non-empty strings for `title`, `price_text`, `availability_text`, and `rating_text`; HTTPS `product_url` and `source_page`; numeric `price_gbp`; optional `description` (`null` when missing); and a timezone-aware UTC `fetched_at`. Extra fields are rejected.
-
-Invalid records never enter `books.json`. They go to `errors.json` with `product_url`, a reason, and the original record. A clean Books to Scrape run writes an empty list there; invalid rows are not invented.
-
-`product_url` is the record identity. Duplicates are dropped before validation, preserving first-seen catalogue order. Each run **rewrites** the output files rather than appending, so a second run still has 60 records, not 120.
-
-Output paths:
-
-- `scraper/output/books.json`
-- `scraper/output/errors.json`
-
-Checkpoint from the repository root:
+Normal runs never add the fake URL.
 
 ```bash
-python3 -m scraper.src.main --stage 4
+python -m scraper.src.main --inject-failure
 ```
 
-Expected counts:
+(or `python -m scraper.src.main --stage 5 --inject-failure`)
 
-```text
-catalogue_pages=3
-discovered=60
-unique_urls=60
-detail_pages=60
-valid_records=60
-invalid_records=0
-books_path=scraper/output/books.json
-errors_path=scraper/output/errors.json
+This appends `https://books.toscrape.com/catalogue/not-a-real-book-for-stage-5/index.html`, which returns **404**. The process still finishes with **60** good books. The fake URL is **not** stored in `books.json`. `run-report.json` shows `failed_pages: 1` and lists the URL. HTTP 404 is not retried.
+
+## Example `run-report.json`
+
+From a clean cached run:
+
+```json
+{
+  "started_at": "2026-12-02T04:26:31Z",
+  "duration_seconds": 0.86,
+  "pages_fetched": 0,
+  "cache_hits": 63,
+  "valid_records": 60,
+  "invalid_records": 0,
+  "failed_pages": 0,
+  "failed_page_urls": [],
+  "failure_reasons": [],
+  "catalogue_pages": 3,
+  "discovered_urls": 60,
+  "unique_urls": 60,
+  "detail_pages": 60,
+  "retries": 0,
+  "run_mode": "clean",
+  "report_path": "scraper/output/run-report.json"
+}
 ```
 
-A second run should reuse cached HTML (no detail FETCH) and still write exactly 60 validated records.
+`cache_hits` of 63 is three catalogue pages plus 60 details. `pages_fetched` counts successful HTTP 200 responses only.
 
-## Stage 5 — Survive failures and report the run
+## Honest limitation
 
-One broken detail page must not stop the other 59 books. Each detail URL is handled independently: cache or fetch, extract, then validate. Successful records are kept even when another page fails.
+The parser is tightly coupled to Books to Scrape markup (`article.product_pod`, `div.product_main`, `#product_description + p`). A layout change on that sandbox, or any other website, would break extraction. The scraper does not render JavaScript, does not paginate beyond page 3, and does not recover from persistent 4xx on real book URLs except by skipping that page in Stage 5.
 
-**Failed pages** are fetch or extraction problems (for example HTTP 404). **Invalid records** are schema or normalization problems. Only valid records go in `books.json`. Validation errors go in `errors.json`. Fetch/extraction failures are listed in `run-report.json` (`failed_pages`, `failed_page_urls`, `failure_reasons`).
+## Why no browser was needed
 
-Retries: **one** extra attempt after a short wait, still using the 500 ms politeness delay, only for timeouts and HTTP 5xx. HTTP **404** and **403** are never retried.
+The required data is already present in the HTML returned by the server, so browser automation would add cost without helping the core task.
 
-Clean run:
+## Ethics
 
-```bash
-python3 -m scraper.src.main --stage 5
-```
+- Use an official API when one exists.
+- Never bypass logins, paywalls, or blocks.
+- Collect only what is needed.
+- This scraper is intentionally scoped to the Books to Scrape sandbox and is not a general-purpose crawler.
 
-Expected: 60 valid records, `failed_pages=0`, `books.json` still 60 records, `scraper/output/run-report.json` written.
-
-Failure-injection run (one fake Books to Scrape URL that returns 404; not used in a normal run):
-
-```bash
-python3 -m scraper.src.main --stage 5 --inject-failure
-```
-
-Expected: process still finishes, `books.json` still has the 60 good records, the fake URL is not stored as a book, `failed_pages=1`, `failed_page_urls` contains `https://books.toscrape.com/catalogue/not-a-real-book-for-stage-5/index.html`, and a concise `FAILED ... status=404` line is printed (no HTML dump).
-
-`run-report.json` includes at least `started_at`, `duration_seconds`, `pages_fetched`, `cache_hits`, `valid_records`, `invalid_records`, `failed_pages`, and `failed_page_urls`. Cache hits are not counted as network fetches. The report is written even when one page fails.
+I will not reuse this code on another site without checking its rules and terms first.
 
 ## Project layout
 
@@ -265,27 +197,20 @@ Expected: process still finishes, `books.json` still has the 60 good records, th
     ├── README.md
     ├── .gitignore
     ├── __init__.py
-    ├── cache/
-    │   ├── catalogue-page-1.html
-    │   ├── catalogue-page-2.html
-    │   ├── catalogue-page-3.html
-    │   └── details/
+    ├── cache/                 # gitignored HTML
+    ├── output/                # committed sample JSON
+    │   ├── books.json
+    │   ├── errors.json
+    │   └── run-report.json
     └── src/
-        ├── __init__.py
+        ├── main.py
+        ├── config.py
+        ├── http_client.py
         ├── cache.py
         ├── catalog.py
-        ├── config.py
         ├── extract.py
-        ├── http_client.py
-        ├── main.py
-        ├── models.py
         ├── normalize.py
+        ├── models.py
         ├── pipeline.py
         └── report.py
-    └── output/
-        ├── books.json
-        ├── errors.json
-        └── run-report.json
 ```
-
-`scraper/cache/` holds downloaded HTML and is ignored by Git. `scraper/output/` is **not** ignored; sample JSON from a clean run is committed.

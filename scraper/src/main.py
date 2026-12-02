@@ -108,16 +108,20 @@ def main() -> None:
         "--stage",
         type=int,
         choices=[1, 2, 3, 4, 5],
-        default=1,
-        help="1=cache; 2=discover; 3=extract; 4=store; 5=isolate failures and report",
+        default=None,
+        help="Optional checkpoint: 1=cache; 2=discover; 3=extract; 4=store; 5=report. "
+        "Omit to run the full clean pipeline.",
     )
     parser.add_argument(
         "--inject-failure",
         action="store_true",
-        help="Append one nonexistent Books to Scrape URL (Stage 5 only)",
+        help="Append one nonexistent Books to Scrape URL (full pipeline / Stage 5 only)",
     )
     args = parser.parse_args()
 
+    if args.stage == 1:
+        run_stage_1()
+        return
     if args.stage == 2:
         run_stage_2()
         return
@@ -127,10 +131,7 @@ def main() -> None:
     if args.stage == 4:
         run_stage_4()
         return
-    if args.stage == 5:
-        run_stage_5(inject_failure=args.inject_failure)
-        return
-    run_stage_1()
+    run_stage_5(inject_failure=args.inject_failure)
 
 
 if __name__ == "__main__":
