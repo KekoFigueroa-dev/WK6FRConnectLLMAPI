@@ -1,0 +1,18 @@
+{
+  "started_at": "2026-12-02T04:26:31Z",
+  "duration_seconds": 0.86,
+  "pages_fetched": 0,
+  "cache_hits": 63,
+  "valid_records": 60,
+  "invalid_records": 0,
+  "failed_pages": 0,
+  "failed_page_urls": [],
+  "failure_reasons": [],
+  "catalogue_pages": 3,
+  "discovered_urls": 60,
+  "unique_urls": 60,
+  "detail_pages": 60,
+  "retries": 0,
+  "run_mode": "clean",
+  "report_path": "scraper/output/run-report.json"
+}

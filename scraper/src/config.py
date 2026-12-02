@@ -14,13 +14,18 @@ USER_AGENT = (
 )
 TIMEOUT_SECONDS = 10
 REQUEST_DELAY_SECONDS = 0.5
+RETRY_DELAY_SECONDS = 0.5
 MAX_CATALOGUE_PAGES = 3
+INJECTED_FAILURE_URL = (
+    "https://books.toscrape.com/catalogue/not-a-real-book-for-stage-5/index.html"
+)
 
 CACHE_DIR = SCRAPER_DIR / "cache"
 DETAILS_CACHE_DIR = CACHE_DIR / "details"
 OUTPUT_DIR = SCRAPER_DIR / "output"
 BOOKS_JSON = OUTPUT_DIR / "books.json"
 ERRORS_JSON = OUTPUT_DIR / "errors.json"
+RUN_REPORT_JSON = OUTPUT_DIR / "run-report.json"
 CATALOGUE_PAGE_1_CACHE = CACHE_DIR / "catalogue-page-1.html"
 
 

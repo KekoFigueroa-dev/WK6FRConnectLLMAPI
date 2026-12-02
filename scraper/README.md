@@ -229,7 +229,31 @@ errors_path=scraper/output/errors.json
 
 A second run should reuse cached HTML (no detail FETCH) and still write exactly 60 validated records.
 
-Failure injection and `run-report.json` are not part of Stage 4.
+## Stage 5 — Survive failures and report the run
+
+One broken detail page must not stop the other 59 books. Each detail URL is handled independently: cache or fetch, extract, then validate. Successful records are kept even when another page fails.
+
+**Failed pages** are fetch or extraction problems (for example HTTP 404). **Invalid records** are schema or normalization problems. Only valid records go in `books.json`. Validation errors go in `errors.json`. Fetch/extraction failures are listed in `run-report.json` (`failed_pages`, `failed_page_urls`, `failure_reasons`).
+
+Retries: **one** extra attempt after a short wait, still using the 500 ms politeness delay, only for timeouts and HTTP 5xx. HTTP **404** and **403** are never retried.
+
+Clean run:
+
+```bash
+python3 -m scraper.src.main --stage 5
+```
+
+Expected: 60 valid records, `failed_pages=0`, `books.json` still 60 records, `scraper/output/run-report.json` written.
+
+Failure-injection run (one fake Books to Scrape URL that returns 404; not used in a normal run):
+
+```bash
+python3 -m scraper.src.main --stage 5 --inject-failure
+```
+
+Expected: process still finishes, `books.json` still has the 60 good records, the fake URL is not stored as a book, `failed_pages=1`, `failed_page_urls` contains `https://books.toscrape.com/catalogue/not-a-real-book-for-stage-5/index.html`, and a concise `FAILED ... status=404` line is printed (no HTML dump).
+
+`run-report.json` includes at least `started_at`, `duration_seconds`, `pages_fetched`, `cache_hits`, `valid_records`, `invalid_records`, `failed_pages`, and `failed_page_urls`. Cache hits are not counted as network fetches. The report is written even when one page fails.
 
 ## Project layout
 
@@ -255,10 +279,13 @@ Failure injection and `run-report.json` are not part of Stage 4.
         ├── http_client.py
         ├── main.py
         ├── models.py
-        └── normalize.py
+        ├── normalize.py
+        ├── pipeline.py
+        └── report.py
     └── output/
         ├── books.json
-        └── errors.json
+        ├── errors.json
+        └── run-report.json
 ```
 
 `scraper/cache/` holds downloaded HTML and is ignored by Git. `scraper/output/` is **not** ignored; sample JSON from a clean run is committed.

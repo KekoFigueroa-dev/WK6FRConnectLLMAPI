@@ -63,20 +63,25 @@ def unique_products(items: list[dict[str, str]]) -> list[dict[str, str]]:
     return unique
 
 
-def get_html(url: str, cache_path: Path) -> bytes:
+def get_html(url: str, cache_path: Path, stats: dict | None = None) -> bytes:
     if cache.exists(cache_path):
         body = cache.read_bytes(cache_path)
+        if stats is not None:
+            stats["cache_hits"] = stats.get("cache_hits", 0) + 1
         print(f"CACHE HIT path={cache.display_path(cache_path)} bytes={len(body)}")
         return body
 
-    status, body = fetch(url)
+    status, body = fetch(url, stats=stats)
     cache.write_bytes(cache_path, body)
+    if stats is not None:
+        stats["pages_fetched"] = stats.get("pages_fetched", 0) + 1
     print(f"FETCH url={url} status={status} bytes={len(body)}")
     return body
 
 
 def discover_catalogue(
     max_pages: int = config.MAX_CATALOGUE_PAGES,
+    stats: dict | None = None,
 ) -> tuple[int, int, list[dict[str, str]]]:
     page_url = config.CATALOGUE_PAGE_1_URL
     discovered: list[dict[str, str]] = []
@@ -84,7 +89,7 @@ def discover_catalogue(
 
     for page_number in range(1, max_pages + 1):
         cache_path = config.catalogue_page_cache_path(page_number)
-        html_bytes = get_html(page_url, cache_path)
+        html_bytes = get_html(page_url, cache_path, stats=stats)
         html = html_bytes.decode("utf-8")
         discovered.extend(extract_products(html, page_url))
         pages_processed += 1
