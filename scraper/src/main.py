@@ -1,4 +1,4 @@
-"""Entry point: Stage 1 fetch/cache, Stage 2 discovery, Stage 3 extraction."""
+"""Entry point: Stages 1–4 of the polite scraper."""
 
 import argparse
 import json
@@ -6,6 +6,7 @@ import json
 from . import config
 from .catalog import discover_catalogue, get_html
 from .extract import extract_discovered_books
+from .normalize import display_output_path, store_records
 
 
 def run_stage_1() -> None:
@@ -32,14 +33,30 @@ def run_stage_3() -> None:
     print(f"detail_pages={len(records)}")
 
 
+def run_stage_4() -> None:
+    catalogue_pages, discovered, unique_items = discover_catalogue()
+    print(f"catalogue_pages={catalogue_pages}")
+    print(f"discovered={discovered}")
+    print(f"unique_urls={len(unique_items)}")
+
+    records = extract_discovered_books(unique_items)
+    print(f"detail_pages={len(records)}")
+
+    valid, errors = store_records(records)
+    print(f"valid_records={len(valid)}")
+    print(f"invalid_records={len(errors)}")
+    print(f"books_path={display_output_path(config.BOOKS_JSON)}")
+    print(f"errors_path={display_output_path(config.ERRORS_JSON)}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Polite Books to Scrape scraper")
     parser.add_argument(
         "--stage",
         type=int,
-        choices=[1, 2, 3],
+        choices=[1, 2, 3, 4],
         default=1,
-        help="1 = page 1 cache; 2 = discover catalogue; 3 = extract raw details",
+        help="1=page 1 cache; 2=discover; 3=extract; 4=normalize and store",
     )
     args = parser.parse_args()
 
@@ -48,6 +65,9 @@ def main() -> None:
         return
     if args.stage == 3:
         run_stage_3()
+        return
+    if args.stage == 4:
+        run_stage_4()
         return
     run_stage_1()
 

@@ -193,6 +193,44 @@ detail_pages=60
 
 Expected second-run behavior: catalogue and detail pages are cache hits, the same sample record shape is printed, then `detail_pages=60` again.
 
+## Stage 4 — Normalize, validate, and store
+
+Stage 4 keeps every raw field and adds a numeric **`price_gbp`**. Text such as `£51.77` is parsed for the first number (whitespace and commas allowed). `price_text` is left unchanged so a reviewer can see both the source string and the parsed amount.
+
+Pydantic validates each finished record before it is written. The schema requires non-empty strings for `title`, `price_text`, `availability_text`, and `rating_text`; HTTPS `product_url` and `source_page`; numeric `price_gbp`; optional `description` (`null` when missing); and a timezone-aware UTC `fetched_at`. Extra fields are rejected.
+
+Invalid records never enter `books.json`. They go to `errors.json` with `product_url`, a reason, and the original record. A clean Books to Scrape run writes an empty list there; invalid rows are not invented.
+
+`product_url` is the record identity. Duplicates are dropped before validation, preserving first-seen catalogue order. Each run **rewrites** the output files rather than appending, so a second run still has 60 records, not 120.
+
+Output paths:
+
+- `scraper/output/books.json`
+- `scraper/output/errors.json`
+
+Checkpoint from the repository root:
+
+```bash
+python3 -m scraper.src.main --stage 4
+```
+
+Expected counts:
+
+```text
+catalogue_pages=3
+discovered=60
+unique_urls=60
+detail_pages=60
+valid_records=60
+invalid_records=0
+books_path=scraper/output/books.json
+errors_path=scraper/output/errors.json
+```
+
+A second run should reuse cached HTML (no detail FETCH) and still write exactly 60 validated records.
+
+Failure injection and `run-report.json` are not part of Stage 4.
+
 ## Project layout
 
 ```text
@@ -215,7 +253,12 @@ Expected second-run behavior: catalogue and detail pages are cache hits, the sam
         ├── config.py
         ├── extract.py
         ├── http_client.py
-        └── main.py
+        ├── main.py
+        ├── models.py
+        └── normalize.py
+    └── output/
+        ├── books.json
+        └── errors.json
 ```
 
-`scraper/cache/` holds downloaded HTML and is ignored by Git via `scraper/.gitignore`. Validated JSON output files are not part of Stage 3.
+`scraper/cache/` holds downloaded HTML and is ignored by Git. `scraper/output/` is **not** ignored; sample JSON from a clean run is committed.

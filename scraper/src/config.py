@@ -18,6 +18,9 @@ MAX_CATALOGUE_PAGES = 3
 
 CACHE_DIR = SCRAPER_DIR / "cache"
 DETAILS_CACHE_DIR = CACHE_DIR / "details"
+OUTPUT_DIR = SCRAPER_DIR / "output"
+BOOKS_JSON = OUTPUT_DIR / "books.json"
+ERRORS_JSON = OUTPUT_DIR / "errors.json"
 CATALOGUE_PAGE_1_CACHE = CACHE_DIR / "catalogue-page-1.html"
 
 
