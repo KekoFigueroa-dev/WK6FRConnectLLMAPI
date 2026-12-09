@@ -130,44 +130,44 @@ Pytest does **not** run this evaluation. Mocked unit tests cover the runner with
 
 ## 7. Evaluation result
 
-- **Evaluation date:** pending manual run.
-- **Prompt version:** enrich-v1.
-- **Score:** pending manual run.
-- **Failed cases:** pending manual run.
+Manual live run against `POST /enrich` with `enrich-v1` (synthetic cases only):
 
-Do not treat a mocked 8/8 unit test as a live eval score.
+- **Evaluation date:** 2026-12-08
+- **Prompt version:** enrich-v1
+- **Total cases:** 8
+- **Matched cases:** 7
+- **Category score:** 7/8
+- **Percentage:** 87.5%
+- **Failed cases:** `case-04-nonfiction-history`
+
+This is **not** 8/8. The failed case returned HTTP **422** after the single repair attempt: the model output could not be validated, so the endpoint quarantined it instead of crashing or returning raw model text. That is the intended Stage 3 path. Do not treat a mocked 8/8 unit test as this live score.
 
 ## 8. Cost evidence
 
-Stage 4 writes one structured JSON log line per **actual** provider attempt (`event: llm_call`) with:
+Stage 4 writes one structured JSON log line per **actual** provider attempt to process stdout (`event: llm_call`) with `prompt_version`, `model`, `input_tokens`, `output_tokens`, `duration_ms`, `repair_count`, `provider_attempt`, and `outcome`. The line does not include the API key, headers, request text, or raw model output.
 
-- `prompt_version`
-- `model`
-- `input_tokens`
-- `output_tokens`
-- `duration_ms`
-- `repair_count`
-- `provider_attempt`
-- `outcome`
+Verified live event (`claude-haiku-5-5`):
 
-Capture one synthetic live call without printing the key or the request body. Start the API so logs go to the terminal, then in another terminal:
-
-```bash
-curl -sS -X POST http://127.0.0.1:8000/enrich \
-  -H "Content-Type: application/json" \
-  -d '{"title":"Harbor Lights","description":"A made-up story set in a coastal town."}'
+```json
+{"event": "llm_call", "prompt_version": "enrich-v1", "model": "claude-haiku-5-5", "input_tokens": 1044, "output_tokens": 61, "duration_ms": 1148, "repair_count": 0, "provider_attempt": 1, "outcome": "success"}
 ```
 
-Copy the `llm_call` JSON line from the server log. It must not contain the API key, Authorization headers, or the book text.
+One observed request used **1,044 input tokens** and **61 output tokens** and took **1,148 ms**.
 
-**10,000 requests/day projection (placeholder until a real call is recorded):**
+**10,000 requests/day projection**, assuming the same usage and **no retries or repairs**:
 
-- Input tokens from one real call: pending manual run
-- Output tokens from one real call: pending manual run
-- Approximate daily tokens at 10,000 requests: pending manual run
-- Approximate daily USD: **not calculated yet**
+- Projected input tokens: **10,440,000** per day
+- Projected output tokens: **610,000** per day
 
-Pricing must come from Anthropic’s current public pricing page for the model in `ANTHROPIC_MODEL`. Repair retries and transient retries increase token volume above “one request = one call.” Any later dollar figure is an **approximate** estimate, not a quote.
+Retries and repair calls can increase usage above this projection.
+
+**USD estimate:** pending current Anthropic pricing for `claude-haiku-5-5`. This repository does not store a verified price. Approximate daily USD, when those prices are known:
+
+`estimated daily USD = (10.44 × input price per million tokens) + (0.61 × output price per million tokens)`
+
+That dollar figure is **not complete** until verified against the provider’s current public pricing page. It remains an estimate, not a quote.
+
+To capture another line, start the API and POST synthetic JSON; copy the stdout `llm_call` object only.
 
 ## 9. Honest next improvement
 
