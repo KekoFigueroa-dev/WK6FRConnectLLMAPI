@@ -12,11 +12,12 @@ from fastapi.testclient import TestClient
 from api.app import app
 from api.llm.prompt_loader import PROMPT_FILENAME, PROMPT_PATH, PROMPT_VERSION, load_system_prompt
 from api.schemas import EnrichRequest, EnrichResponse
+from tests.conftest import AUTH_HEADERS
 
 
 @pytest.fixture()
 def client() -> TestClient:
-    return TestClient(app)
+    return TestClient(app, headers=AUTH_HEADERS)
 
 
 def _valid_model_json() -> str:

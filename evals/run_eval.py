@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import date
 from pathlib import Path
@@ -32,6 +33,13 @@ def load_cases(path: Path = CASES_PATH) -> list[dict[str, Any]]:
     return raw
 
 
+def _auth_headers() -> dict[str, str]:
+    key = os.environ.get("API_ACCESS_KEY", "").strip()
+    if not key:
+        return {}
+    return {"X-API-Key": key}
+
+
 def _post_case(
     url: str,
     case: dict[str, Any],
@@ -39,9 +47,10 @@ def _post_case(
     client: httpx.Client | None = None,
 ) -> httpx.Response:
     payload = {"title": case["title"], "description": case.get("description")}
+    headers = _auth_headers()
     if client is not None:
-        return client.post(url, json=payload, timeout=timeout)
-    return httpx.post(url, json=payload, timeout=timeout)
+        return client.post(url, json=payload, headers=headers, timeout=timeout)
+    return httpx.post(url, json=payload, headers=headers, timeout=timeout)
 
 
 def evaluate_cases(

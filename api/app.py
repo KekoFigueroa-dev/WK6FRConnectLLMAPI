@@ -8,6 +8,9 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from api.security.auth import configured_access_key, keys_match, provided_access_key, rate_limit_bucket
+from api.security.rate_limit import limiter
+
 # Load local .env if present. Never log secret values. Tests do not read .env.
 if "pytest" not in sys.modules:
     load_dotenv(Path(__file__).resolve().parents[1] / ".env")
@@ -16,6 +19,39 @@ from api.routes.enrich import router as enrich_router
 
 app = FastAPI(title="WK6 Connect LLM API", version="0.1.0")
 app.include_router(enrich_router)
+
+_UNAUTHORIZED = {"error": "unauthorized", "message": "Invalid API key."}
+_RATE_LIMITED = {"error": "rate_limited", "message": "Too many requests. Try again later."}
+_NOT_CONFIGURED = {"error": "configuration_error", "message": "Service is not configured."}
+
+
+def _is_enrich_post(request: Request) -> bool:
+    path = request.url.path.rstrip("/") or "/"
+    return request.method == "POST" and path == "/enrich"
+
+
+@app.middleware("http")
+async def protect_enrich(request: Request, call_next):
+    """Auth then rate-limit POST /enrich before body validation or provider calls."""
+    if not _is_enrich_post(request):
+        return await call_next(request)
+
+    expected = configured_access_key()
+    if expected is None:
+        return JSONResponse(status_code=503, content=_NOT_CONFIGURED)
+
+    provided = provided_access_key(request.headers)
+    if not keys_match(provided, expected):
+        return JSONResponse(status_code=401, content=_UNAUTHORIZED)
+
+    allowed, retry_after = limiter.check(rate_limit_bucket(provided))
+    if not allowed:
+        return JSONResponse(
+            status_code=429,
+            content=_RATE_LIMITED,
+            headers={"Retry-After": str(retry_after)},
+        )
+    return await call_next(request)
 
 
 def _first_offending_field(exc: RequestValidationError) -> tuple[str, str]:

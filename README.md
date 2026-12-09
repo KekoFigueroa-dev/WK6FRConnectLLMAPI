@@ -2,7 +2,7 @@
 
 FlyRank Internship **Week 6** Backend AI Engineering assignment **BE-07 — Connect to an AI API**.
 
-This repository extends the Week 5 polite scraper with a FastAPI service. The scraper remains a working CLI. The API is a sibling package and does not change scrape behavior. The service is **not publicly deployed**. Authentication and public rate limiting are **not** complete.
+This repository extends the Week 5 polite scraper with a FastAPI service. The scraper remains a working CLI. The API is a sibling package and does not change scrape behavior. The service is **not publicly deployed** yet. Render configuration is not in this repository.
 
 ## 1. What the endpoint does
 
@@ -19,6 +19,7 @@ LLM_STUB=1 uvicorn api.app:app --host 127.0.0.1 --port 8000
 ```bash
 curl -sS -X POST http://127.0.0.1:8000/enrich \
   -H "Content-Type: application/json" \
+  -H "X-API-Key: YOUR_LOCAL_API_ACCESS_KEY" \
   -d '{"title":"The River and the Road","description":"A made-up novel about two travelers who never reach the sea."}'
 ```
 
@@ -51,6 +52,7 @@ Invalid input still returns HTTP **400** naming the field, not 422:
 ```bash
 curl -sS -i -X POST http://127.0.0.1:8000/enrich \
   -H "Content-Type: application/json" \
+  -H "X-API-Key: YOUR_LOCAL_API_ACCESS_KEY" \
   -d '{"description":"A made-up blurb with no title."}'
 ```
 
@@ -77,6 +79,9 @@ Full contract: [JOB-CARD.md](JOB-CARD.md).
   - `ANTHROPIC_MODEL` — model id from your Anthropic dashboard
   - `LLM_ENABLED` — kill switch (`true` / `1` / `yes` to enable live calls)
   - `LLM_STUB` — `1` returns a deterministic schema-valid stub
+  - `API_ACCESS_KEY` — application access key for `X-API-Key` (not the Anthropic key)
+  - `RATE_LIMIT_MAX_REQUESTS` — default `10`
+  - `RATE_LIMIT_WINDOW_SECONDS` — default `60`
 - Copy [`.env.example`](.env.example) to a local `.env`. `.env` is gitignored. `.env.example` has names and empty values, never a real key.
 - Provider construction lives in `api/llm/client.py`, isolated from the HTTP route, so the provider can be swapped later without changing `POST /enrich`.
 
@@ -96,7 +101,48 @@ Full contract: [JOB-CARD.md](JOB-CARD.md).
 - Timeouts that exhaust retries return HTTP **504**.
 - Raw model output is never returned.
 
-Authentication, public rate limiting, and deployment are **not** implemented.
+## Authentication and rate limits
+
+`GET /health` is public (no API key) so process health checks work.
+
+`POST /enrich` requires header `X-API-Key`. Generate a local key and put it **only** in `.env` as `API_ACCESS_KEY`:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Never commit that value. `API_ACCESS_KEY` and `ANTHROPIC_API_KEY` are **different secrets**. Render should receive the app key separately from the Anthropic key.
+
+Protected curl (placeholder only — use your local key, not a production key):
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/enrich \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: YOUR_LOCAL_API_ACCESS_KEY" \
+  -d '{"title":"A Small Fictional Book","description":"A made-up story about a traveler crossing a quiet valley."}'
+```
+
+Public health check:
+
+```bash
+curl -sS http://127.0.0.1:8000/health
+```
+
+Missing or invalid `X-API-Key` returns HTTP **401**:
+
+```json
+{"error": "unauthorized", "message": "Invalid API key."}
+```
+
+If `API_ACCESS_KEY` is unset, `POST /enrich` **fails closed** with HTTP **503** and does not call Anthropic.
+
+Authenticated requests are limited to **10 per 60 seconds** per API key (in-memory fixed window). Beyond that, HTTP **429** with `Retry-After`:
+
+```json
+{"error": "rate_limited", "message": "Too many requests. Try again later."}
+```
+
+This limiter lives in one process. It is fine for a single Render instance. It is **not** shared across multiple instances or workers; a shared store such as Redis would be required to scale horizontally.
 
 ## 6. Evaluation instructions
 
@@ -110,7 +156,7 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-Keep secrets in local `.env` (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_ENABLED=true`, `LLM_STUB=0`).
+Keep secrets in local `.env` (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `API_ACCESS_KEY`, `LLM_ENABLED=true`, `LLM_STUB=0`). The eval runner sends `X-API-Key` from `API_ACCESS_KEY` and does not print it.
 
 Start the API (this path makes **real provider-backed** requests when stub is off):
 

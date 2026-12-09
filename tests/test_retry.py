@@ -20,11 +20,12 @@ from api.app import app
 from api.llm.client import CLIENT_MAX_RETRIES, CLIENT_TIMEOUT_SECONDS
 from api.llm.retry import MAX_PROVIDER_ATTEMPTS
 from api.schemas import EnrichResponse
+from tests.conftest import AUTH_HEADERS
 
 
 @pytest.fixture()
 def client() -> TestClient:
-    return TestClient(app)
+    return TestClient(app, headers=AUTH_HEADERS)
 
 
 class _FakeRequest:

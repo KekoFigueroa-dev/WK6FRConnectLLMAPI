@@ -39,7 +39,7 @@ class _FakeResponse:
 
 
 def _matching_handler(cases: list[dict]):
-    def _post(url: str, json: dict, timeout: float) -> _FakeResponse:
+    def _post(url: str, json: dict, timeout: float, **_kwargs) -> _FakeResponse:
         for case in cases:
             if case["title"] == json["title"]:
                 return _FakeResponse(
@@ -61,7 +61,7 @@ def test_perfect_mocked_run_is_eight_of_eight(monkeypatch: pytest.MonkeyPatch) -
     cases = load_cases()
     posts: list[tuple] = []
 
-    def _post(url: str, json: dict, timeout: float) -> _FakeResponse:
+    def _post(url: str, json: dict, timeout: float, **_kwargs) -> _FakeResponse:
         posts.append((url, json, timeout))
         return _matching_handler(cases)(url, json, timeout)
 
@@ -79,7 +79,7 @@ def test_perfect_mocked_run_is_eight_of_eight(monkeypatch: pytest.MonkeyPatch) -
 def test_partial_mocked_run_reports_percentage(monkeypatch: pytest.MonkeyPatch) -> None:
     cases = load_cases()
 
-    def _post(url: str, json: dict, timeout: float) -> _FakeResponse:
+    def _post(url: str, json: dict, timeout: float, **_kwargs) -> _FakeResponse:
         category = "other"
         for case in cases:
             if case["title"] == json["title"]:
@@ -103,7 +103,7 @@ def test_non_200_is_failure_without_raw_body(
     cases = load_cases()[:1]
     secret_body = "BANANA raw model dump ANTHROPIC_API_KEY=should-not-appear"
 
-    def _post(url: str, json: dict, timeout: float) -> _FakeResponse:
+    def _post(url: str, json: dict, timeout: float, **_kwargs) -> _FakeResponse:
         return _FakeResponse(503, text=secret_body)
 
     monkeypatch.setattr(httpx, "post", _post)
@@ -122,7 +122,7 @@ def test_non_200_is_failure_without_raw_body(
 def test_failed_case_ids_are_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     cases = load_cases()
 
-    def _post(url: str, json: dict, timeout: float) -> _FakeResponse:
+    def _post(url: str, json: dict, timeout: float, **_kwargs) -> _FakeResponse:
         return _FakeResponse(200, {"category": "fiction"})
 
     monkeypatch.setattr(httpx, "post", _post)
@@ -138,7 +138,7 @@ def test_one_http_request_per_case(monkeypatch: pytest.MonkeyPatch) -> None:
     cases = load_cases()
     seen: list[str] = []
 
-    def _post(url: str, json: dict, timeout: float) -> _FakeResponse:
+    def _post(url: str, json: dict, timeout: float, **_kwargs) -> _FakeResponse:
         seen.append(json["title"])
         return _FakeResponse(200, {"category": "other"})
 
@@ -153,7 +153,7 @@ def test_runner_stdout_omits_descriptions_and_secrets(
 ) -> None:
     cases = load_cases()
 
-    def _post(url: str, json: dict, timeout: float) -> _FakeResponse:
+    def _post(url: str, json: dict, timeout: float, **_kwargs) -> _FakeResponse:
         return _FakeResponse(200, {"category": cases[0]["expected_category"]})
 
     monkeypatch.setattr(httpx, "post", _post)
@@ -167,7 +167,7 @@ def test_runner_stdout_omits_descriptions_and_secrets(
 def test_main_uses_httpx_post_once_per_case(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = {"n": 0}
 
-    def _post(url: str, json: dict, timeout: float) -> _FakeResponse:
+    def _post(url: str, json: dict, timeout: float, **_kwargs) -> _FakeResponse:
         calls["n"] += 1
         return _FakeResponse(200, {"category": "other"})
 
@@ -180,7 +180,7 @@ def test_main_uses_httpx_post_once_per_case(monkeypatch: pytest.MonkeyPatch) -> 
 def test_http_error_is_failed_case_without_traceback_text(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def _post(url: str, json: dict, timeout: float) -> _FakeResponse:
+    def _post(url: str, json: dict, timeout: float, **_kwargs) -> _FakeResponse:
         raise httpx.ConnectError("secret-socket-details")
 
     monkeypatch.setattr(httpx, "post", _post)

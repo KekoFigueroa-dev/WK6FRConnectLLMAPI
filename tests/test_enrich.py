@@ -9,17 +9,18 @@ from fastapi.testclient import TestClient
 
 from api.app import app
 from api.schemas import EnrichResponse
+from tests.conftest import AUTH_HEADERS
 
 
 @pytest.fixture()
 def client() -> TestClient:
-    return TestClient(app)
+    return TestClient(app, headers=AUTH_HEADERS)
 
 
 @pytest.fixture()
 def stub_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("LLM_STUB", "1")
-    return TestClient(app)
+    return TestClient(app, headers=AUTH_HEADERS)
 
 
 def test_health_returns_200(client: TestClient) -> None:
