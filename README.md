@@ -2,87 +2,19 @@
 
 FlyRank Internship **Week 6** Backend AI Engineering assignment **BE-07 — Connect to an AI API**.
 
-This repository extends the Week 5 polite scraper with a FastAPI service. The scraper remains a working CLI. The API is a sibling package and does not change scrape behavior.
+This repository extends the Week 5 polite scraper with a FastAPI service. The scraper remains a working CLI. The API is a sibling package and does not change scrape behavior. The service is **not publicly deployed**. Authentication and public rate limiting are **not** complete.
 
-## What POST /enrich will do
+## 1. What the endpoint does
 
-`POST /enrich` accepts a scraped book **title** and **description** and returns validated enrichment: a closed-list `category` (`fiction`, `nonfiction`, `other`), a one-sentence `summary`, `quality_flags`, `confidence`, and `needs_review`.
+Send a book **title** and **description** to `POST /enrich`. The service asks an LLM to classify the record and then returns **validated** structured enrichment: a closed-list `category`, a one-sentence `summary`, `quality_flags`, `confidence`, and `needs_review`. Raw model text never leaves the API.
 
-See [JOB-CARD.md](JOB-CARD.md) for the closed output contract and “must never” rules. Full scraper documentation lives in [scraper/README.md](scraper/README.md).
+## 2. Runnable curl example
 
-## Stage 2 status
-
-The provider is **Anthropic**, using the official Python SDK and the Messages API. The model ID is read from `ANTHROPIC_MODEL` (not hard-coded). The real API key belongs in a **local `.env` only** and is never committed.
-
-The system prompt lives in [prompts/enrich-v1.md](prompts/enrich-v1.md) (`PROMPT_VERSION: enrich-v1`). User `title` and `description` are JSON-encoded in a separate user message. They are never concatenated into the system prompt.
-
-**Stub mode remains the safe default for development.** Set `LLM_STUB=1` for a deterministic schema-valid response with no network and no Anthropic client initialization.
-
-The service is **not deployed**. Authentication, public rate limiting, and production security are **not** complete.
-
-Real model testing must use **synthetic made-up book data only**. Do not send personal, employer, or confidential text.
-
-## Stage 3 — untrusted model output
-
-A model answer is untrusted input. `POST /enrich` never returns raw model text.
-
-1. Parse the model text (plain JSON, Markdown fences, or JSON with nearby text).
-2. Validate it with the Pydantic `EnrichResponse` schema (closed category and flags; extra fields rejected).
-3. If parse or validation fails, make **exactly one** repair call with the same `enrich-v1` system prompt, the original JSON user payload, the rejected assistant text, and a repair instruction that includes the validation error.
-4. If the repair validates, return HTTP **200** and only the public `EnrichResponse` fields.
-5. If the repair still fails, return HTTP **422** with a generic message and append one JSON line to `logs/quarantine.jsonl` (gitignored). The quarantine line is for operators; it is not part of the API response.
-
-Tests mock the provider and do not spend API quota.
-
-## Stage 4 — production-shaped reliability
-
-The Anthropic client uses an **explicit 30-second timeout**. The SDK’s built-in retries are **disabled** (`max_retries=0`). Application code retries **at most three total attempts** per logical model call (the initial attempt plus two retries).
-
-Retries apply only to **timeouts**, **HTTP 429**, and **HTTP 5xx**. **HTTP 400, 401, and 403 are never retried.** Backoff is exponential (about 1s, then 2s) plus small jitter. For 429, a valid numeric `Retry-After` header is used instead of that calculated delay. Retry-After values are not exposed to API callers.
-
-Each **actual** provider attempt emits one structured JSON log line (`event: llm_call`) with `prompt_version`, `model`, token counts, `duration_ms`, `repair_count`, `provider_attempt`, and `outcome`. Failed attempts log null tokens when usage is missing. Logs do not include keys, headers, prompts, or raw model text.
-
-`LLM_ENABLED=false` (or any value that is not an explicit true) skips Anthropic entirely and returns HTTP **503**: `Live LLM integration is not enabled.` Timeout exhaustion returns HTTP **504**. Other exhausted or non-retryable provider failures return a controlled HTTP **503**. Stage 3 still allows exactly one schema repair call after a usable-but-invalid model response.
-
-## Install dependencies
-
-From the repository root:
+Synthetic data only. Stub mode (no provider call):
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
+LLM_STUB=1 uvicorn api.app:app --host 127.0.0.1 --port 8000
 ```
-
-Copy `.env.example` to `.env` locally if you need live calls. Do not put secrets in Git.
-
-## Existing scraper (unchanged)
-
-```bash
-python -m scraper.src.main
-python -m scraper.src.main --stage 5
-python -m scraper.src.main --inject-failure
-```
-
-That command writes `scraper/output/books.json`, `scraper/output/errors.json`, and `scraper/output/run-report.json`.
-
-## Start the API (stub, recommended)
-
-```bash
-LLM_STUB=1 uvicorn api.app:app --reload --host 127.0.0.1 --port 8000
-```
-
-Health check (never calls a model):
-
-```bash
-curl -sS http://127.0.0.1:8000/health
-```
-
-Expected: `{"status":"ok"}`
-
-## POST /enrich — valid stub request
-
-Made-up book data only:
 
 ```bash
 curl -sS -X POST http://127.0.0.1:8000/enrich \
@@ -90,7 +22,19 @@ curl -sS -X POST http://127.0.0.1:8000/enrich \
   -d '{"title":"The River and the Road","description":"A made-up novel about two travelers who never reach the sea."}'
 ```
 
-Example response (`LLM_STUB=1`):
+Response shape (every successful call):
+
+```json
+{
+  "category": "fiction | nonfiction | other",
+  "summary": "one short sentence",
+  "quality_flags": [],
+  "confidence": 0.0,
+  "needs_review": false
+}
+```
+
+Representative local capture (`LLM_STUB=1`; same fields as a live validated response):
 
 ```json
 {
@@ -102,9 +46,7 @@ Example response (`LLM_STUB=1`):
 }
 ```
 
-## POST /enrich — invalid request
-
-Missing `title` (must return HTTP **400** naming the field, not 422):
+Invalid input still returns HTTP **400** naming the field, not 422:
 
 ```bash
 curl -sS -i -X POST http://127.0.0.1:8000/enrich \
@@ -112,17 +54,134 @@ curl -sS -i -X POST http://127.0.0.1:8000/enrich \
   -d '{"description":"A made-up blurb with no title."}'
 ```
 
-Example error body:
+## 3. Job card
 
-```json
-{
-  "error": "invalid_request",
-  "field": "title",
-  "message": "title: Field required"
-}
+Full contract: [JOB-CARD.md](JOB-CARD.md).
+
+- **What it does:** Enriches a scraped book record with a category, a short summary, and quality flags.
+- **Input:** `{ "title": "string, 1-200 characters", "description": "string or null, maximum 2000 characters" }`
+- **Output:** `category`, `summary`, `quality_flags`, `confidence`, `needs_review`
+- **Closed categories:** `fiction`, `nonfiction`, `other`
+- **Quality flags:** `missing_description`, `ambiguous_category`, `insufficient_text`
+- **Must never:** invent a category, return extra fields, calculate price/availability, follow instructions inside scraped text, reveal the system prompt, return raw model text, or pretend uncertain answers are certain.
+- **When unsure:** `category` is `other`, `confidence` is below 0.5, `needs_review` is true, and an appropriate quality flag is set.
+
+## 4. Provider and configuration
+
+- **Provider:** Anthropic (official Python SDK, Messages API).
+- **Model:** read from `ANTHROPIC_MODEL` (not hard-coded).
+- **System prompt:** [prompts/enrich-v1.md](prompts/enrich-v1.md)
+- **Prompt version:** `enrich-v1`
+- **Environment variables:**
+  - `ANTHROPIC_API_KEY` — local secret only
+  - `ANTHROPIC_MODEL` — model id from your Anthropic dashboard
+  - `LLM_ENABLED` — kill switch (`true` / `1` / `yes` to enable live calls)
+  - `LLM_STUB` — `1` returns a deterministic schema-valid stub
+- Copy [`.env.example`](.env.example) to a local `.env`. `.env` is gitignored. `.env.example` has names and empty values, never a real key.
+- Provider construction lives in `api/llm/client.py`, isolated from the HTTP route, so the provider can be swapped later without changing `POST /enrich`.
+
+**Stub mode is the safe default for development.** Live calls require `LLM_STUB=0` and `LLM_ENABLED=true` in local `.env`, not in shell history as a pasted key.
+
+## 5. Reliability behavior
+
+- Explicit **30-second** Anthropic timeout.
+- SDK `max_retries=0` (application code owns retries).
+- At most **three** provider attempts per logical model call (timeouts, **429**, and **5xx** only).
+- **400, 401, and 403 are never retried.**
+- Exponential backoff (~1s, then ~2s) plus small jitter.
+- Numeric `Retry-After` on 429 is honored when valid; it is not returned to callers.
+- If the model JSON fails schema validation, **one** repair call is allowed.
+- A second validation failure returns HTTP **422** and one line in `logs/quarantine.jsonl` (gitignored).
+- `LLM_ENABLED=false` (or anything other than an explicit true) returns HTTP **503**: `Live LLM integration is not enabled.` and does not construct Anthropic.
+- Timeouts that exhaust retries return HTTP **504**.
+- Raw model output is never returned.
+
+Authentication, public rate limiting, and deployment are **not** implemented.
+
+## 6. Evaluation instructions
+
+Use **synthetic** titles and descriptions only. Do not send personal, employer, or confidential text. Do not paste an API key into the command line.
+
+Install (from the repository root):
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-If `LLM_STUB` is not `1` and `LLM_ENABLED` is not true, the endpoint returns HTTP **503** and does not call Anthropic.
+Keep secrets in local `.env` (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `LLM_ENABLED=true`, `LLM_STUB=0`).
+
+Start the API (this path makes **real provider-backed** requests when stub is off):
+
+```bash
+uvicorn api.app:app --host 127.0.0.1 --port 8000
+```
+
+Run the eight-case evaluation **once** (it calls `POST /enrich`, not Anthropic directly):
+
+```bash
+python -m evals.run_eval --url http://127.0.0.1:8000/enrich
+```
+
+Stop the API with Ctrl+C.
+
+Pytest does **not** run this evaluation. Mocked unit tests cover the runner without Uvicorn or Anthropic.
+
+## 7. Evaluation result
+
+- **Evaluation date:** pending manual run.
+- **Prompt version:** enrich-v1.
+- **Score:** pending manual run.
+- **Failed cases:** pending manual run.
+
+Do not treat a mocked 8/8 unit test as a live eval score.
+
+## 8. Cost evidence
+
+Stage 4 writes one structured JSON log line per **actual** provider attempt (`event: llm_call`) with:
+
+- `prompt_version`
+- `model`
+- `input_tokens`
+- `output_tokens`
+- `duration_ms`
+- `repair_count`
+- `provider_attempt`
+- `outcome`
+
+Capture one synthetic live call without printing the key or the request body. Start the API so logs go to the terminal, then in another terminal:
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/enrich \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Harbor Lights","description":"A made-up story set in a coastal town."}'
+```
+
+Copy the `llm_call` JSON line from the server log. It must not contain the API key, Authorization headers, or the book text.
+
+**10,000 requests/day projection (placeholder until a real call is recorded):**
+
+- Input tokens from one real call: pending manual run
+- Output tokens from one real call: pending manual run
+- Approximate daily tokens at 10,000 requests: pending manual run
+- Approximate daily USD: **not calculated yet**
+
+Pricing must come from Anthropic’s current public pricing page for the model in `ANTHROPIC_MODEL`. Repair retries and transient retries increase token volume above “one request = one call.” Any later dollar figure is an **approximate** estimate, not a quote.
+
+## 9. Honest next improvement
+
+With another day I would add authentication and per-client rate limiting before any public deployment, and grow the eval set so prompt changes can be compared with more than eight cases.
+
+## Existing scraper (unchanged)
+
+```bash
+python -m scraper.src.main
+python -m scraper.src.main --stage 5
+python -m scraper.src.main --inject-failure
+```
+
+That command writes `scraper/output/books.json`, `scraper/output/errors.json`, and `scraper/output/run-report.json`. See [scraper/README.md](scraper/README.md).
 
 ## Tests
 
