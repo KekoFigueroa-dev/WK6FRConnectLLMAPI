@@ -3,11 +3,11 @@
 from fastapi import APIRouter, HTTPException, status
 
 from api.llm.client import (
+    RepairFailedError,
     complete_enrichment,
     llm_enabled,
     stub_mode_enabled,
 )
-from api.llm.parse import UnusableModelResponse
 from api.schemas import Category, EnrichRequest, EnrichResponse, QualityFlag
 
 # Untrusted title/description stay on EnrichRequest and are JSON-encoded as the
@@ -18,6 +18,8 @@ router = APIRouter()
 _STUB_SUMMARY = "A deterministic one-sentence book summary generated in stub mode."
 _MISSING_SUMMARY = "Not enough text to summarize this record with confidence."
 _DISABLED_DETAIL = "Live LLM integration is not enabled."
+_UNVALIDATED_DETAIL = "The model response could not be validated."
+_PROVIDER_DETAIL = "The model request failed."
 
 
 def _description_is_blank(description: str | None) -> bool:
@@ -57,13 +59,13 @@ def enrich(payload: EnrichRequest) -> EnrichResponse:
         )
     try:
         return complete_enrichment(payload)
-    except UnusableModelResponse:
+    except RepairFailedError:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="The model response was not usable.",
+            status_code=422,
+            detail=_UNVALIDATED_DETAIL,
         ) from None
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The model request failed.",
+            detail=_PROVIDER_DETAIL,
         ) from None

@@ -18,9 +18,21 @@ The system prompt lives in [prompts/enrich-v1.md](prompts/enrich-v1.md) (`PROMPT
 
 **Stub mode remains the safe default for development.** Set `LLM_STUB=1` for a deterministic schema-valid response with no network and no Anthropic client initialization.
 
-Stage 2 is **not deployed**. SDK retries are **disabled** (`max_retries=0`) so a failed call does not silently spend extra quota. Timeout is 30 seconds. Repair retries, quarantine logging, rate limiting, and production hardening are **not** complete yet.
+Stage 2/3 is **not deployed**. SDK retries are **disabled** (`max_retries=0`) so a failed transport call does not silently spend extra quota. Timeout is 30 seconds. Timeout/backoff retries, cost logging, rate limiting, authentication, and deployment are **not** complete yet.
 
 Real model testing must use **synthetic made-up book data only**. Do not send personal, employer, or confidential text.
+
+## Stage 3 — untrusted model output
+
+A model answer is untrusted input. `POST /enrich` never returns raw model text.
+
+1. Parse the model text (plain JSON, Markdown fences, or JSON with nearby text).
+2. Validate it with the Pydantic `EnrichResponse` schema (closed category and flags; extra fields rejected).
+3. If parse or validation fails, make **exactly one** repair call with the same `enrich-v1` system prompt, the original JSON user payload, the rejected assistant text, and a repair instruction that includes the validation error.
+4. If the repair validates, return HTTP **200** and only the public `EnrichResponse` fields.
+5. If the repair still fails, return HTTP **422** with a generic message and append one JSON line to `logs/quarantine.jsonl` (gitignored). The quarantine line is for operators; it is not part of the API response.
+
+Tests mock the provider and do not spend API quota.
 
 ## Install dependencies
 

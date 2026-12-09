@@ -43,7 +43,15 @@ def test_valid_stub_request_returns_200(stub_client: TestClient) -> None:
     assert 0.0 <= body.confidence <= 1.0
 
 
-def test_missing_title_returns_400_and_names_title(client: TestClient) -> None:
+def test_missing_title_returns_400_before_model_call(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LLM_STUB", "0")
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setattr(
+        "api.llm.client.build_anthropic_client",
+        lambda: (_ for _ in ()).throw(AssertionError("invalid input must not call Anthropic")),
+    )
     response = client.post(
         "/enrich",
         json={"description": "A made-up blurb with no title."},
