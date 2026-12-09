@@ -8,9 +8,18 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from api.llm.cost_log import emit_llm_call_log
+from api.llm.errors import ProviderCallError, classify_provider_error, is_retryable
 from api.llm.parse import UnusableModelResponse, parse_enrichment_text
 from api.llm.prompt_loader import PROMPT_VERSION, load_system_prompt
 from api.llm.quarantine import write_quarantine_record
+from api.llm.retry import (
+    MAX_PROVIDER_ATTEMPTS,
+    backoff_seconds,
+    duration_ms,
+    now_seconds,
+    sleep_seconds,
+)
 from api.schemas import EnrichRequest, EnrichResponse
 
 CLIENT_TIMEOUT_SECONDS = 30.0
@@ -102,13 +111,36 @@ def _usage_tokens(message: object) -> tuple[int | None, int | None]:
     return getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
 
 
-def create_message(
+def _cost_record(
+    *,
+    model: str | None,
+    input_tokens: int | None,
+    output_tokens: int | None,
+    duration_ms_value: int,
+    repair_count: int,
+    provider_attempt: int,
+    outcome: str,
+) -> dict[str, Any]:
+    return {
+        "event": "llm_call",
+        "prompt_version": PROMPT_VERSION,
+        "model": model,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "duration_ms": duration_ms_value,
+        "repair_count": repair_count,
+        "provider_attempt": provider_attempt,
+        "outcome": outcome,
+    }
+
+
+def _create_message_once(
     *,
     client: object,
     system: str,
     messages: list[dict[str, str]],
 ) -> ModelCallResult:
-    """Provider transport only. Does not parse or validate model text."""
+    """Single provider transport call. Does not parse or retry."""
     message = client.messages.create(
         model=_model_id(),
         max_tokens=MAX_TOKENS,
@@ -122,6 +154,61 @@ def create_message(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
     )
+
+
+def create_message(
+    *,
+    client: object,
+    system: str,
+    messages: list[dict[str, str]],
+    repair_count: int = 0,
+) -> ModelCallResult:
+    """Provider transport with bounded transient retries. Does not parse text."""
+    last_classification = "unknown_provider_error"
+    configured_model = _model_id()
+    for provider_attempt in range(1, MAX_PROVIDER_ATTEMPTS + 1):
+        started = now_seconds()
+        try:
+            result = _create_message_once(
+                client=client,
+                system=system,
+                messages=messages,
+            )
+        except Exception as exc:
+            elapsed = duration_ms(started)
+            classification = classify_provider_error(exc)
+            emit_llm_call_log(
+                _cost_record(
+                    model=configured_model,
+                    input_tokens=None,
+                    output_tokens=None,
+                    duration_ms_value=elapsed,
+                    repair_count=repair_count,
+                    provider_attempt=provider_attempt,
+                    outcome=classification,
+                )
+            )
+            last_classification = classification
+            if (
+                not is_retryable(classification)
+                or provider_attempt >= MAX_PROVIDER_ATTEMPTS
+            ):
+                raise ProviderCallError(classification) from None
+            sleep_seconds(backoff_seconds(provider_attempt, exc))
+            continue
+        emit_llm_call_log(
+            _cost_record(
+                model=result.model or configured_model,
+                input_tokens=result.input_tokens,
+                output_tokens=result.output_tokens,
+                duration_ms_value=duration_ms(started),
+                repair_count=repair_count,
+                provider_attempt=provider_attempt,
+                outcome="success",
+            )
+        )
+        return result
+    raise ProviderCallError(last_classification)
 
 
 def _try_parse(text: str) -> tuple[EnrichResponse | None, str | None]:
@@ -165,6 +252,7 @@ def complete_enrichment(request: EnrichRequest) -> EnrichResponse:
         client=client,
         system=system_prompt,
         messages=original_messages,
+        repair_count=0,
     )
     parsed, first_error = _try_parse(first.text)
     if parsed is not None:
@@ -182,6 +270,7 @@ def complete_enrichment(request: EnrichRequest) -> EnrichResponse:
         client=client,
         system=system_prompt,
         messages=repair_messages,
+        repair_count=1,
     )
     parsed, second_error = _try_parse(second.text)
     if parsed is not None:
@@ -199,8 +288,12 @@ def complete_enrichment(request: EnrichRequest) -> EnrichResponse:
 
 
 __all__ = [
+    "CLIENT_MAX_RETRIES",
+    "CLIENT_TIMEOUT_SECONDS",
     "MAX_MODEL_ATTEMPTS",
+    "MAX_PROVIDER_ATTEMPTS",
     "ModelCallResult",
+    "ProviderCallError",
     "RepairFailedError",
     "anthropic_api_key_is_set",
     "build_anthropic_client",

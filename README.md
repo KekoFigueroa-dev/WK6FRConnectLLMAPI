@@ -18,7 +18,7 @@ The system prompt lives in [prompts/enrich-v1.md](prompts/enrich-v1.md) (`PROMPT
 
 **Stub mode remains the safe default for development.** Set `LLM_STUB=1` for a deterministic schema-valid response with no network and no Anthropic client initialization.
 
-Stage 2/3 is **not deployed**. SDK retries are **disabled** (`max_retries=0`) so a failed transport call does not silently spend extra quota. Timeout is 30 seconds. Timeout/backoff retries, cost logging, rate limiting, authentication, and deployment are **not** complete yet.
+The service is **not deployed**. Authentication, public rate limiting, and production security are **not** complete.
 
 Real model testing must use **synthetic made-up book data only**. Do not send personal, employer, or confidential text.
 
@@ -33,6 +33,16 @@ A model answer is untrusted input. `POST /enrich` never returns raw model text.
 5. If the repair still fails, return HTTP **422** with a generic message and append one JSON line to `logs/quarantine.jsonl` (gitignored). The quarantine line is for operators; it is not part of the API response.
 
 Tests mock the provider and do not spend API quota.
+
+## Stage 4 — production-shaped reliability
+
+The Anthropic client uses an **explicit 30-second timeout**. The SDK’s built-in retries are **disabled** (`max_retries=0`). Application code retries **at most three total attempts** per logical model call (the initial attempt plus two retries).
+
+Retries apply only to **timeouts**, **HTTP 429**, and **HTTP 5xx**. **HTTP 400, 401, and 403 are never retried.** Backoff is exponential (about 1s, then 2s) plus small jitter. For 429, a valid numeric `Retry-After` header is used instead of that calculated delay. Retry-After values are not exposed to API callers.
+
+Each **actual** provider attempt emits one structured JSON log line (`event: llm_call`) with `prompt_version`, `model`, token counts, `duration_ms`, `repair_count`, `provider_attempt`, and `outcome`. Failed attempts log null tokens when usage is missing. Logs do not include keys, headers, prompts, or raw model text.
+
+`LLM_ENABLED=false` (or any value that is not an explicit true) skips Anthropic entirely and returns HTTP **503**: `Live LLM integration is not enabled.` Timeout exhaustion returns HTTP **504**. Other exhausted or non-retryable provider failures return a controlled HTTP **503**. Stage 3 still allows exactly one schema repair call after a usable-but-invalid model response.
 
 ## Install dependencies
 

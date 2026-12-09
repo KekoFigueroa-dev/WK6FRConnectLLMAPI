@@ -1,5 +1,6 @@
 """FastAPI application: health check and POST /enrich."""
 
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -7,8 +8,9 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-# Load local .env if present. Never log secret values.
-load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+# Load local .env if present. Never log secret values. Tests do not read .env.
+if "pytest" not in sys.modules:
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 from api.routes.enrich import router as enrich_router
 

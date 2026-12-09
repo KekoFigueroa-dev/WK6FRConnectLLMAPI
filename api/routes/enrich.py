@@ -8,6 +8,7 @@ from api.llm.client import (
     llm_enabled,
     stub_mode_enabled,
 )
+from api.llm.errors import TIMEOUT, ProviderCallError
 from api.schemas import Category, EnrichRequest, EnrichResponse, QualityFlag
 
 # Untrusted title/description stay on EnrichRequest and are JSON-encoded as the
@@ -20,6 +21,7 @@ _MISSING_SUMMARY = "Not enough text to summarize this record with confidence."
 _DISABLED_DETAIL = "Live LLM integration is not enabled."
 _UNVALIDATED_DETAIL = "The model response could not be validated."
 _PROVIDER_DETAIL = "The model request failed."
+_TIMEOUT_DETAIL = "The model request timed out."
 
 
 def _description_is_blank(description: str | None) -> bool:
@@ -63,6 +65,16 @@ def enrich(payload: EnrichRequest) -> EnrichResponse:
         raise HTTPException(
             status_code=422,
             detail=_UNVALIDATED_DETAIL,
+        ) from None
+    except ProviderCallError as exc:
+        if exc.classification == TIMEOUT:
+            raise HTTPException(
+                status_code=504,
+                detail=_TIMEOUT_DETAIL,
+            ) from None
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_PROVIDER_DETAIL,
         ) from None
     except Exception:
         raise HTTPException(
