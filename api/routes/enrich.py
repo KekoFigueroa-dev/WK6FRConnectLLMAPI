@@ -1,23 +1,23 @@
-"""POST /enrich — Stage 1 stub only. Live provider calls belong in a later LLM service."""
-
-import os
+"""POST /enrich — stub, kill switch, or Anthropic. No raw model text to callers."""
 
 from fastapi import APIRouter, HTTPException, status
 
+from api.llm.client import (
+    complete_enrichment,
+    llm_enabled,
+    stub_mode_enabled,
+)
+from api.llm.parse import UnusableModelResponse
 from api.schemas import Category, EnrichRequest, EnrichResponse, QualityFlag
 
-# Boundary for later stages: untrusted title/description stay on EnrichRequest.
-# Do not concatenate them into a system prompt. A future api/llm service should
-# send them only as a separate user payload after JSON-encoding.
+# Untrusted title/description stay on EnrichRequest and are JSON-encoded as the
+# user message only. Never concatenate them into the system prompt.
 
 router = APIRouter()
 
 _STUB_SUMMARY = "A deterministic one-sentence book summary generated in stub mode."
 _MISSING_SUMMARY = "Not enough text to summarize this record with confidence."
-
-
-def stub_mode_enabled() -> bool:
-    return os.environ.get("LLM_STUB") == "1"
+_DISABLED_DETAIL = "Live LLM integration is not enabled in Stage 1."
 
 
 def _description_is_blank(description: str | None) -> bool:
@@ -50,7 +50,20 @@ def build_stub_response(payload: EnrichRequest) -> EnrichResponse:
 def enrich(payload: EnrichRequest) -> EnrichResponse:
     if stub_mode_enabled():
         return build_stub_response(payload)
-    raise HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail="Live LLM integration is not enabled in Stage 1.",
-    )
+    if not llm_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_DISABLED_DETAIL,
+        )
+    try:
+        return complete_enrichment(payload)
+    except UnusableModelResponse:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The model response was not usable.",
+        ) from None
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The model request failed.",
+        ) from None

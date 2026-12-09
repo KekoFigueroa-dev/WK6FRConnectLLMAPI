@@ -1,8 +1,14 @@
-"""FastAPI application: health check and POST /enrich (stub in Stage 1)."""
+"""FastAPI application: health check and POST /enrich."""
 
+from pathlib import Path
+
+from dotenv import load_dotenv
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+
+# Load local .env if present. Never log secret values.
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 from api.routes.enrich import router as enrich_router
 

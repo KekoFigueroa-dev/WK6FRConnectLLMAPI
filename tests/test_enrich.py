@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import socket
-import sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -109,6 +108,12 @@ def test_live_mode_returns_503_without_model_call(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("LLM_STUB", raising=False)
+    monkeypatch.setenv("LLM_ENABLED", "false")
+
+    def _blocked_client() -> object:
+        raise AssertionError("Anthropic client must not initialize")
+
+    monkeypatch.setattr("api.llm.client.build_anthropic_client", _blocked_client)
     response = client.post(
         "/enrich",
         json={
@@ -118,7 +123,6 @@ def test_live_mode_returns_503_without_model_call(
     )
     assert response.status_code == 503
     assert "Stage 1" in response.json()["detail"]
-    assert "anthropic" not in sys.modules
 
 
 def test_stub_path_makes_no_external_network_call(
@@ -128,6 +132,10 @@ def test_stub_path_makes_no_external_network_call(
         raise AssertionError("unexpected network call")
 
     monkeypatch.setattr(socket.socket, "connect", _blocked)
+    monkeypatch.setattr(
+        "api.llm.client.build_anthropic_client",
+        lambda: (_ for _ in ()).throw(AssertionError("Anthropic client must not initialize")),
+    )
     response = stub_client.post(
         "/enrich",
         json={
@@ -136,4 +144,3 @@ def test_stub_path_makes_no_external_network_call(
         },
     )
     assert response.status_code == 200
-    assert "anthropic" not in sys.modules
