@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import logging
 from types import SimpleNamespace
 
 import pytest
@@ -117,13 +116,18 @@ def _payload() -> dict[str, str]:
     }
 
 
-def _cost_events(caplog: pytest.LogCaptureFixture) -> list[dict]:
+def _cost_events(capsys: pytest.CaptureFixture[str]) -> list[dict]:
     events = []
-    for record in caplog.records:
-        if record.name != "wk6.llm":
+    for line in capsys.readouterr().out.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("{"):
             continue
-        payload = json.loads(record.getMessage())
-        events.append(payload)
+        try:
+            payload = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        if payload.get("event") == "llm_call":
+            events.append(payload)
     return events
 
 
@@ -147,16 +151,15 @@ def test_client_timeout_and_max_retries(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_timeout_then_success(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    caplog.set_level(logging.INFO, logger="wk6.llm")
     calls, slept = _enable_live(monkeypatch, [_timeout(), _valid_model_json()])
     response = client.post("/enrich", json=_payload())
     assert response.status_code == 200
     EnrichResponse.model_validate(response.json())
     assert len(calls) == 2
     assert slept == [1.0]
-    events = _cost_events(caplog)
+    events = _cost_events(capsys)
     assert [e["outcome"] for e in events] == ["timeout", "success"]
     assert [e["provider_attempt"] for e in events] == [1, 2]
 
@@ -188,9 +191,8 @@ def test_500_then_success_uses_exponential_backoff(
 
 
 def test_500_exhausted_returns_503_without_details(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    caplog.set_level(logging.INFO, logger="wk6.llm")
     calls, slept = _enable_live(
         monkeypatch,
         [
@@ -206,7 +208,7 @@ def test_500_exhausted_returns_503_without_details(
     dumped = json.dumps(response.json())
     assert dumped == json.dumps({"detail": "The model request failed."})
     assert "InternalServer" not in dumped
-    events = _cost_events(caplog)
+    events = _cost_events(capsys)
     assert len(events) == 3
     assert all(e["outcome"] == "retryable_server_error" for e in events)
     assert [e["provider_attempt"] for e in events] == [1, 2, 3]
@@ -260,13 +262,12 @@ def test_http_403_is_not_retried(
 
 
 def test_success_emits_one_cost_log(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    caplog.set_level(logging.INFO, logger="wk6.llm")
     _enable_live(monkeypatch, [_valid_model_json()])
     response = client.post("/enrich", json=_payload())
     assert response.status_code == 200
-    events = _cost_events(caplog)
+    events = _cost_events(capsys)
     assert len(events) == 1
     event = events[0]
     assert event["event"] == "llm_call"
@@ -284,22 +285,20 @@ def test_success_emits_one_cost_log(
 
 
 def test_repair_emits_cost_logs_for_each_logical_call(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    caplog.set_level(logging.INFO, logger="wk6.llm")
     _enable_live(monkeypatch, ["not-json", _valid_model_json()])
     response = client.post("/enrich", json=_payload())
     assert response.status_code == 200
-    events = _cost_events(caplog)
+    events = _cost_events(capsys)
     assert [e["repair_count"] for e in events] == [0, 1]
     assert all(e["provider_attempt"] == 1 for e in events)
     assert all(e["outcome"] == "success" for e in events)
 
 
 def test_disabled_mode_skips_client_retry_and_cost_log(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    caplog.set_level(logging.INFO, logger="wk6.llm")
     monkeypatch.setenv("LLM_STUB", "0")
     monkeypatch.setenv("LLM_ENABLED", "false")
     monkeypatch.setattr(
@@ -313,7 +312,7 @@ def test_disabled_mode_skips_client_retry_and_cost_log(
     assert response.status_code == 503
     assert response.json()["detail"] == "Live LLM integration is not enabled."
     assert slept == []
-    assert _cost_events(caplog) == []
+    assert _cost_events(capsys) == []
 
 
 def test_stub_mode_skips_anthropic(

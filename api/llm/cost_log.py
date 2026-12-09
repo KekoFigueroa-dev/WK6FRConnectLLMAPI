@@ -1,13 +1,13 @@
-"""One JSON object per actual provider attempt. No secrets, inputs, or raw output."""
+"""One JSON object per actual provider attempt, written to stdout."""
 
 from __future__ import annotations
 
 import json
-import logging
+import sys
 from typing import Any
-
-LOGGER = logging.getLogger("wk6.llm")
 
 
 def emit_llm_call_log(record: dict[str, Any]) -> None:
-    LOGGER.info(json.dumps(record, ensure_ascii=False))
+    """Write one JSON line to stdout so Uvicorn surfaces it without logger setup."""
+    sys.stdout.write(json.dumps(record, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
