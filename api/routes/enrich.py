@@ -17,7 +17,7 @@ router = APIRouter()
 
 _STUB_SUMMARY = "A deterministic one-sentence book summary generated in stub mode."
 _MISSING_SUMMARY = "Not enough text to summarize this record with confidence."
-_DISABLED_DETAIL = "Live LLM integration is not enabled in Stage 1."
+_DISABLED_DETAIL = "Live LLM integration is not enabled."
 
 
 def _description_is_blank(description: str | None) -> bool:

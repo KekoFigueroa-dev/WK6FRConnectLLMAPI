@@ -12,7 +12,6 @@ from api.schemas import EnrichRequest, EnrichResponse
 CLIENT_TIMEOUT_SECONDS = 30.0
 CLIENT_MAX_RETRIES = 0
 MAX_TOKENS = 400
-TEMPERATURE = 0.0
 
 
 def stub_mode_enabled() -> bool:
@@ -81,7 +80,6 @@ def complete_enrichment(request: EnrichRequest) -> EnrichResponse:
     message = client.messages.create(
         model=_model_id(),
         max_tokens=MAX_TOKENS,
-        temperature=TEMPERATURE,
         system=system_prompt,
         messages=[
             {

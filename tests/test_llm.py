@@ -106,7 +106,7 @@ def test_disabled_mode_does_not_call_anthropic(
         },
     )
     assert response.status_code == 503
-    assert "Stage 1" in response.json()["detail"]
+    assert response.json()["detail"] == "Live LLM integration is not enabled."
 
 
 def test_mocked_valid_model_response_maps_to_enrich_response(
@@ -140,7 +140,7 @@ def test_mocked_valid_model_response_maps_to_enrich_response(
     assert messages[0]["role"] == "user"
     user_payload = json.loads(messages[0]["content"])
     assert user_payload == {"title": title, "description": description}
-    assert captured["temperature"] == 0.0
+    assert "temperature" not in captured
     assert captured["max_tokens"] == 400
     assert captured["model"] == "test-model-id"
 

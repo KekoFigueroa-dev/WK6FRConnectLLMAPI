@@ -122,7 +122,7 @@ def test_live_mode_returns_503_without_model_call(
         },
     )
     assert response.status_code == 503
-    assert "Stage 1" in response.json()["detail"]
+    assert response.json()["detail"] == "Live LLM integration is not enabled."
 
 
 def test_stub_path_makes_no_external_network_call(
