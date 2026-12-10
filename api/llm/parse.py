@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import re
 
+from typing import Any
+
 from pydantic import ValidationError
 
 from api.schemas import EnrichResponse
@@ -34,7 +36,7 @@ def _strip_markdown_fence(text: str) -> str:
     return stripped
 
 
-def extract_json_object(text: str) -> dict:
+def extract_json_object(text: str) -> dict[str, Any]:
     """Return one JSON object from plain JSON, fenced JSON, or nearby text."""
     if not isinstance(text, str) or not text.strip():
         raise UnusableModelResponse("empty model text")

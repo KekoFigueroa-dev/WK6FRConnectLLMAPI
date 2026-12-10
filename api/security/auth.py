@@ -27,9 +27,11 @@ def _fingerprint(value: str) -> bytes:
 
 
 def keys_match(provided: str, expected: str) -> bool:
+    # Compare fixed-length hashes so compare_digest stays constant-time even
+    # when the submitted key and the configured key have different lengths.
     return secrets.compare_digest(_fingerprint(provided), _fingerprint(expected))
 
 
 def rate_limit_bucket(provided: str) -> str:
-    """Opaque limiter id. Not the raw API key."""
-    return hashlib.sha256(provided.encode("utf-8")).hexdigest()
+    """Opaque limiter id so the raw API key is never stored as a dict key."""
+    return _fingerprint(provided).hex()

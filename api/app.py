@@ -3,10 +3,13 @@
 import sys
 from pathlib import Path
 
+from collections.abc import Awaitable, Callable
+
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.responses import Response
 
 from api.security.auth import configured_access_key, keys_match, provided_access_key, rate_limit_bucket
 from api.security.rate_limit import limiter
@@ -31,7 +34,10 @@ def _is_enrich_post(request: Request) -> bool:
 
 
 @app.middleware("http")
-async def protect_enrich(request: Request, call_next):
+async def protect_enrich(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
     """Auth then rate-limit POST /enrich before body validation or provider calls."""
     if not _is_enrich_post(request):
         return await call_next(request)

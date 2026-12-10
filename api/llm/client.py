@@ -23,8 +23,10 @@ from api.llm.retry import (
 from api.schemas import EnrichRequest, EnrichResponse
 
 CLIENT_TIMEOUT_SECONDS = 30.0
+# Application code owns retries. Leaving SDK retries on would multiply paid calls.
 CLIENT_MAX_RETRIES = 0
 MAX_TOKENS = 400
+# One initial logical call plus exactly one schema-repair call.
 MAX_MODEL_ATTEMPTS = 2
 
 _REPAIR_USER_MESSAGE = (
@@ -83,7 +85,7 @@ def build_user_payload(request: EnrichRequest) -> str:
 
 def build_anthropic_client():
     """Construct the SDK client only when a live call is about to be made."""
-    # Lazy import so LLM_STUB=1 never initializes Anthropic.
+    # Lazy import: stub and kill-switch paths never load the provider SDK.
     from anthropic import Anthropic
 
     if not anthropic_api_key_is_set():
@@ -257,6 +259,9 @@ def complete_enrichment(request: EnrichRequest) -> EnrichResponse:
     parsed, first_error = _try_parse(first.text)
     if parsed is not None:
         return parsed
+
+    # One repair only: a second model call is enough to recover fences/typos
+    # without unbounded extra spend on persistently invalid output.
 
     repair_messages = [
         {"role": "user", "content": user_payload},

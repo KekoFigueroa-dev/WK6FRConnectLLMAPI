@@ -14,6 +14,5 @@ def write_quarantine_record(record: dict[str, Any], path: Path | None = None) ->
     """Write exactly one JSON line. Creates the logs directory if needed."""
     target = path or QUARANTINE_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.open("a", encoding="utf-8").write(
-        json.dumps(record, ensure_ascii=False) + "\n"
-    )
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")

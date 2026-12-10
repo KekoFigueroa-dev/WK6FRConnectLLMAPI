@@ -1,4 +1,8 @@
-"""In-memory fixed-window limiter. One process only; not shared across instances."""
+"""In-memory fixed-window limiter.
+
+Counts live in this process only. Multiple Render instances or workers each
+keep their own window, so horizontal scale needs a shared store (for example Redis).
+"""
 
 from __future__ import annotations
 

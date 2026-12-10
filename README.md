@@ -1,41 +1,73 @@
 # WK6FRConnectLLMAPI
 
-FlyRank Internship **Week 6** Backend AI Engineering assignment **BE-07 — Connect to an AI API**.
+A protected FastAPI service that enriches a scraped book record with validated AI-generated metadata.
 
-This repository extends the Week 5 polite scraper with a FastAPI service. The scraper remains a working CLI. The API is a sibling package and does not change scrape behavior. The service is **not publicly deployed** yet. Render configuration is not in this repository.
+## Live deployment
 
-## 1. What the endpoint does
+- **Live API:** https://wk6frconnectllmapi.onrender.com
+- **Health:** https://wk6frconnectllmapi.onrender.com/health
+- **Interactive docs:** https://wk6frconnectllmapi.onrender.com/docs
+- **Source:** https://github.com/KekoFigueroa-dev/WK6FRConnectLLMAPI
 
-Send a book **title** and **description** to `POST /enrich`. The service asks an LLM to classify the record and then returns **validated** structured enrichment: a closed-list `category`, a one-sentence `summary`, `quality_flags`, `confidence`, and `needs_review`. Raw model text never leaves the API.
+`POST /enrich` requires an `X-API-Key` header. The reviewer key is shared privately and is **never** stored in this README.
 
-## 2. Runnable curl example
+## What it does
 
-Synthetic data only. Stub mode (no provider call):
+You send a book title and a short description. The service asks Anthropic to pick a closed category, write one sentence, and flag quality issues. The model’s answer is parsed and checked against a schema before anything is returned. If the JSON is invalid, the service asks the model to repair it once. If that still fails, the caller gets HTTP 422 and the raw output is quarantined instead of leaking to the client.
+
+The closed contract is in [JOB-CARD.md](JOB-CARD.md). The system prompt is [prompts/enrich-v1.md](prompts/enrich-v1.md).
+
+## Quick start
 
 ```bash
-LLM_STUB=1 uvicorn api.app:app --host 127.0.0.1 --port 8000
+git clone https://github.com/KekoFigueroa-dev/WK6FRConnectLLMAPI.git
+cd WK6FRConnectLLMAPI
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env
 ```
 
+Put real secret values only in local `.env`. Then:
+
 ```bash
-curl -sS -X POST http://127.0.0.1:8000/enrich \
+uvicorn api.app:app --host 127.0.0.1 --port 8000
+```
+
+Generate a local access key with `python -c "import secrets; print(secrets.token_urlsafe(32))"` and store it as `API_ACCESS_KEY`. Never commit it.
+
+## Environment variables
+
+| Variable | Role |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | Provider secret for Anthropic |
+| `ANTHROPIC_MODEL` | Model id (not hard-coded) |
+| `API_ACCESS_KEY` | Protects this API via `X-API-Key`; a **separate** secret from the Anthropic key |
+| `LLM_ENABLED` | Kill switch; anything other than `true` / `1` / `yes` skips provider calls |
+| `LLM_STUB` | `1` returns a deterministic local response with no Anthropic call |
+| `RATE_LIMIT_MAX_REQUESTS` | Default `10` |
+| `RATE_LIMIT_WINDOW_SECONDS` | Default `60` |
+
+`.env.example` lists names only. `.env` is gitignored.
+
+## API usage
+
+Public health check:
+
+```bash
+curl -sS https://wk6frconnectllmapi.onrender.com/health
+```
+
+Protected enrich request (`YOUR_PRIVATE_API_ACCESS_KEY` is a placeholder and must never be committed):
+
+```bash
+curl -sS -X POST https://wk6frconnectllmapi.onrender.com/enrich \
   -H "Content-Type: application/json" \
-  -H "X-API-Key: YOUR_LOCAL_API_ACCESS_KEY" \
-  -d '{"title":"The River and the Road","description":"A made-up novel about two travelers who never reach the sea."}'
+  -H "X-API-Key: YOUR_PRIVATE_API_ACCESS_KEY" \
+  -d '{"title":"The River and the Road","description":"A fictional story about two travelers crossing a distant country."}'
 ```
 
-Response shape (every successful call):
-
-```json
-{
-  "category": "fiction | nonfiction | other",
-  "summary": "one short sentence",
-  "quality_flags": [],
-  "confidence": 0.0,
-  "needs_review": false
-}
-```
-
-Representative local capture (`LLM_STUB=1`; same fields as a live validated response):
+Representative validated response:
 
 ```json
 {
@@ -47,190 +79,107 @@ Representative local capture (`LLM_STUB=1`; same fields as a live validated resp
 }
 ```
 
-Invalid input still returns HTTP **400** naming the field, not 422:
+Missing or invalid keys return HTTP **401**. Over the rate limit returns HTTP **429** with `Retry-After`. Invalid JSON bodies return HTTP **400** naming the field. If `API_ACCESS_KEY` is unset, `POST /enrich` fails closed with HTTP **503**.
 
-```bash
-curl -sS -i -X POST http://127.0.0.1:8000/enrich \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: YOUR_LOCAL_API_ACCESS_KEY" \
-  -d '{"description":"A made-up blurb with no title."}'
+## Processing flow
+
+```text
+request
+  -> API key authentication
+  -> rate limiting
+  -> input validation
+  -> stub or kill-switch check
+  -> versioned prompt (enrich-v1)
+  -> Anthropic request
+  -> parse and schema validation
+  -> one repair retry if needed
+  -> quarantine and HTTP 422 on repeated failure
+  -> validated JSON response
 ```
 
-## 3. Job card
+User title and description are JSON-encoded as the user message only. They are never concatenated into the system prompt.
 
-Full contract: [JOB-CARD.md](JOB-CARD.md).
+## Reliability and security
 
-- **What it does:** Enriches a scraped book record with a category, a short summary, and quality flags.
-- **Input:** `{ "title": "string, 1-200 characters", "description": "string or null, maximum 2000 characters" }`
-- **Output:** `category`, `summary`, `quality_flags`, `confidence`, `needs_review`
-- **Closed categories:** `fiction`, `nonfiction`, `other`
-- **Quality flags:** `missing_description`, `ambiguous_category`, `insufficient_text`
-- **Must never:** invent a category, return extra fields, calculate price/availability, follow instructions inside scraped text, reveal the system prompt, return raw model text, or pretend uncertain answers are certain.
-- **When unsure:** `category` is `other`, `confidence` is below 0.5, `needs_review` is true, and an appropriate quality flag is set.
-
-## 4. Provider and configuration
-
-- **Provider:** Anthropic (official Python SDK, Messages API).
-- **Model:** read from `ANTHROPIC_MODEL` (not hard-coded).
-- **System prompt:** [prompts/enrich-v1.md](prompts/enrich-v1.md)
-- **Prompt version:** `enrich-v1`
-- **Environment variables:**
-  - `ANTHROPIC_API_KEY` — local secret only
-  - `ANTHROPIC_MODEL` — model id from your Anthropic dashboard
-  - `LLM_ENABLED` — kill switch (`true` / `1` / `yes` to enable live calls)
-  - `LLM_STUB` — `1` returns a deterministic schema-valid stub
-  - `API_ACCESS_KEY` — application access key for `X-API-Key` (not the Anthropic key)
-  - `RATE_LIMIT_MAX_REQUESTS` — default `10`
-  - `RATE_LIMIT_WINDOW_SECONDS` — default `60`
-- Copy [`.env.example`](.env.example) to a local `.env`. `.env` is gitignored. `.env.example` has names and empty values, never a real key.
-- Provider construction lives in `api/llm/client.py`, isolated from the HTTP route, so the provider can be swapped later without changing `POST /enrich`.
-
-**Stub mode is the safe default for development.** Live calls require `LLM_STUB=0` and `LLM_ENABLED=true` in local `.env`, not in shell history as a pasted key.
-
-## 5. Reliability behavior
-
-- Explicit **30-second** Anthropic timeout.
-- SDK `max_retries=0` (application code owns retries).
-- At most **three** provider attempts per logical model call (timeouts, **429**, and **5xx** only).
-- **400, 401, and 403 are never retried.**
-- Exponential backoff (~1s, then ~2s) plus small jitter.
-- Numeric `Retry-After` on 429 is honored when valid; it is not returned to callers.
-- If the model JSON fails schema validation, **one** repair call is allowed.
-- A second validation failure returns HTTP **422** and one line in `logs/quarantine.jsonl` (gitignored).
-- `LLM_ENABLED=false` (or anything other than an explicit true) returns HTTP **503**: `Live LLM integration is not enabled.` and does not construct Anthropic.
-- Timeouts that exhaust retries return HTTP **504**.
+- Pydantic validates input and output; extra output fields are rejected.
+- Scraped text is untrusted. Prompt-injection strings are treated as input, not instructions.
+- Anthropic timeout is **30 seconds**. SDK `max_retries=0`; the app retries at most **three** attempts per logical call.
+- Retries apply only to timeouts, **429**, and **5xx**. **400, 401, and 403** are never retried. Numeric `Retry-After` is honored on 429.
+- One schema repair attempt is allowed. A second failure returns **422** and one line in `logs/quarantine.jsonl`.
 - Raw model output is never returned.
+- `POST /enrich` is protected with `X-API-Key`. `GET /health` is public for Render.
+- Rate limiting is in-memory: **10 requests / 60 seconds** per key, suitable for **one** Render instance.
+- `LLM_ENABLED=false` disables provider calls without a deploy.
+- Each provider attempt writes one JSON `llm_call` line to stdout (tokens, duration, repair count, outcome). No keys, request text, or raw model output.
 
-## Authentication and rate limits
+## Evaluation
 
-`GET /health` is public (no API key) so process health checks work.
+- **Date:** 2026-12-08
+- **Prompt version:** enrich-v1
+- **Score:** 7/8 (**87.5%**)
+- **Failed case:** `case-04-nonfiction-history`
+- **Failure:** controlled HTTP **422** after one repair attempt
 
-`POST /enrich` requires header `X-API-Key`. Generate a local key and put it **only** in `.env` as `API_ACCESS_KEY`:
-
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(32))"
-```
-
-Never commit that value. `API_ACCESS_KEY` and `ANTHROPIC_API_KEY` are **different secrets**. Render should receive the app key separately from the Anthropic key.
-
-Protected curl (placeholder only — use your local key, not a production key):
-
-```bash
-curl -sS -X POST http://127.0.0.1:8000/enrich \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: YOUR_LOCAL_API_ACCESS_KEY" \
-  -d '{"title":"A Small Fictional Book","description":"A made-up story about a traveler crossing a quiet valley."}'
-```
-
-Public health check:
-
-```bash
-curl -sS http://127.0.0.1:8000/health
-```
-
-Missing or invalid `X-API-Key` returns HTTP **401**:
-
-```json
-{"error": "unauthorized", "message": "Invalid API key."}
-```
-
-If `API_ACCESS_KEY` is unset, `POST /enrich` **fails closed** with HTTP **503** and does not call Anthropic.
-
-Authenticated requests are limited to **10 per 60 seconds** per API key (in-memory fixed window). Beyond that, HTTP **429** with `Retry-After`:
-
-```json
-{"error": "rate_limited", "message": "Too many requests. Try again later."}
-```
-
-This limiter lives in one process. It is fine for a single Render instance. It is **not** shared across multiple instances or workers; a shared store such as Redis would be required to scale horizontally.
-
-## 6. Evaluation instructions
-
-Use **synthetic** titles and descriptions only. Do not send personal, employer, or confidential text. Do not paste an API key into the command line.
-
-Install (from the repository root):
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-```
-
-Keep secrets in local `.env` (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `API_ACCESS_KEY`, `LLM_ENABLED=true`, `LLM_STUB=0`). The eval runner sends `X-API-Key` from `API_ACCESS_KEY` and does not print it.
-
-Start the API (this path makes **real provider-backed** requests when stub is off):
-
-```bash
-uvicorn api.app:app --host 127.0.0.1 --port 8000
-```
-
-Run the eight-case evaluation **once** (it calls `POST /enrich`, not Anthropic directly):
+The score is reported honestly. The failed case showed the validation and quarantine path instead of a crash or raw model text.
 
 ```bash
 python -m evals.run_eval --url http://127.0.0.1:8000/enrich
 ```
 
-Stop the API with Ctrl+C.
+Eight synthetic cases. The runner calls this API (not Anthropic directly) and sends `X-API-Key` from `API_ACCESS_KEY`. Live runs consume provider quota. Pytest mocks HTTP and does not run the live suite.
 
-Pytest does **not** run this evaluation. Mocked unit tests cover the runner without Uvicorn or Anthropic.
+## Observability and cost
 
-## 7. Evaluation result
+Verified live `llm_call` (`claude-haiku-5-5`, `enrich-v1`, repair_count 0, provider_attempt 1, outcome success):
 
-Manual live run against `POST /enrich` with `enrich-v1` (synthetic cases only):
+- Input tokens: **1,039**
+- Output tokens: **59**
+- Duration: about **891–1,100 ms**
 
-- **Evaluation date:** 2026-12-08
-- **Prompt version:** enrich-v1
-- **Total cases:** 8
-- **Matched cases:** 7
-- **Category score:** 7/8
-- **Percentage:** 87.5%
-- **Failed cases:** `case-04-nonfiction-history`
+At 10,000 requests/day with the same usage and **no retries or repairs**:
 
-This is **not** 8/8. The failed case returned HTTP **422** after the single repair attempt: the model output could not be validated, so the endpoint quarantined it instead of crashing or returning raw model text. That is the intended Stage 3 path. Do not treat a mocked 8/8 unit test as this live score.
+- **10,390,000** input tokens/day
+- **590,000** output tokens/day
 
-## 8. Cost evidence
+Retries and repair calls increase usage above this projection.
 
-Stage 4 writes one structured JSON log line per **actual** provider attempt to process stdout (`event: llm_call`) with `prompt_version`, `model`, `input_tokens`, `output_tokens`, `duration_ms`, `repair_count`, `provider_attempt`, and `outcome`. The line does not include the API key, headers, request text, or raw model output.
+USD is **pending** current Anthropic pricing for `claude-haiku-5-5`. Approximate daily cost when those prices are known:
 
-Verified live event (`claude-haiku-5-5`):
+`estimated daily USD = (10.39 × input price per million tokens) + (0.59 × output price per million tokens)`
 
-```json
-{"event": "llm_call", "prompt_version": "enrich-v1", "model": "claude-haiku-5-5", "input_tokens": 1044, "output_tokens": 61, "duration_ms": 1148, "repair_count": 0, "provider_attempt": 1, "outcome": "success"}
+That dollar figure is not complete until verified against the provider’s public pricing page.
+
+## Deployment
+
+Render Web Service:
+
+- Build: `pip install -r requirements.txt`
+- Start: `uvicorn api.app:app --host 0.0.0.0 --port $PORT`
+- Health check: `/health`
+- Secrets live in Render Environment settings, not Git
+- `API_ACCESS_KEY` and `ANTHROPIC_API_KEY` are different secrets
+
+## Repository structure
+
+```text
+api/
+  app.py
+  routes/
+  llm/
+  security/
+prompts/
+evals/
+tests/
+JOB-CARD.md
+.env.example
+README.md
 ```
 
-One observed request used **1,044 input tokens** and **61 output tokens** and took **1,148 ms**.
+The Week 5 scraper CLI remains at `scraper/` (`python -m scraper.src.main`). Tests: `pytest`.
 
-**10,000 requests/day projection**, assuming the same usage and **no retries or repairs**:
+## Limitations and next improvements
 
-- Projected input tokens: **10,440,000** per day
-- Projected output tokens: **610,000** per day
-
-Retries and repair calls can increase usage above this projection.
-
-**USD estimate:** pending current Anthropic pricing for `claude-haiku-5-5`. This repository does not store a verified price. Approximate daily USD, when those prices are known:
-
-`estimated daily USD = (10.44 × input price per million tokens) + (0.61 × output price per million tokens)`
-
-That dollar figure is **not complete** until verified against the provider’s current public pricing page. It remains an estimate, not a quote.
-
-To capture another line, start the API and POST synthetic JSON; copy the stdout `llm_call` object only.
-
-## 9. Honest next improvement
-
-With another day I would add authentication and per-client rate limiting before any public deployment, and grow the eval set so prompt changes can be compared with more than eight cases.
-
-## Existing scraper (unchanged)
-
-```bash
-python -m scraper.src.main
-python -m scraper.src.main --stage 5
-python -m scraper.src.main --inject-failure
-```
-
-That command writes `scraper/output/books.json`, `scraper/output/errors.json`, and `scraper/output/run-report.json`. See [scraper/README.md](scraper/README.md).
-
-## Tests
-
-```bash
-pytest
-```
+- The rate limiter is in-memory and not shared across multiple instances or workers.
+- The evaluation set has eight cases.
+- USD pricing depends on the provider’s current account rates.
+- A later version could use Redis for distributed limits and grow the eval set for prompt regressions.

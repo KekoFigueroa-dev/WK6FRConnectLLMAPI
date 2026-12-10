@@ -108,4 +108,5 @@ def classify_provider_error(exc: BaseException) -> str:
 
 
 def is_retryable(classification: str) -> bool:
+    # Timeouts, 429, and 5xx only. 400, 401, and 403 would burn quota without recovery.
     return classification in RETRYABLE_CLASSIFICATIONS

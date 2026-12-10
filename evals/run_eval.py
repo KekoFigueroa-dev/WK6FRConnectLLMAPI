@@ -37,7 +37,7 @@ def _auth_headers() -> dict[str, str]:
     key = os.environ.get("API_ACCESS_KEY", "").strip()
     if not key:
         return {}
-    return {"X-API-Key": key}
+    return {"X-API-Key": key}  # value is never printed by this runner
 
 
 def _post_case(

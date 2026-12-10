@@ -17,6 +17,7 @@ JITTER_MAX_SECONDS = 0.25
 
 
 def now_seconds() -> float:
+    # Monotonic: NTP or wall-clock jumps must not inflate retry duration_ms.
     return time.monotonic()
 
 
